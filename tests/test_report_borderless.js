@@ -35,7 +35,7 @@ async function checkReport(path) {
   for (const label of ['CONFORME ABNT', 'VERIFICAR', 'DADO AUSENTE']) {
     const status = pages[0].calls.find(call => call.name === 'drawText' && call.text === label);
     assert.ok(status, `estado ${label} deve ser texto vetorial`);
-    assert.ok(pages[0].calls.some(call => call.name === 'drawRectangle' && call.options.width === 2 && call.options.x === status.options.x - 18 && status.options.y > call.options.y && status.options.y < call.options.y + call.options.height), 'cada estado deve ter filete vetorial');
+    assert.ok(pages[0].calls.some(call => call.name === 'drawRectangle' && call.options.width === 4.5 && call.options.x === status.options.x - 9.5 && status.options.y === call.options.y), 'cada estado deve ter marcador vetorial ao lado do texto');
   }
   const continuation = pages[0].calls.find(call => call.name === 'drawText' && String(call.text).includes('páginas seguintes'));
   assert.ok(continuation && continuation.options.y > 30, 'aviso da continuação deve ficar acima do rodapé');

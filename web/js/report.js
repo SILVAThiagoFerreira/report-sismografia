@@ -250,33 +250,21 @@
         drawText(page, value, bx + labelW + 5, yy + 3, 5.8, COLORS.text, false, fonts, pdflib);
       }
     }
-    const [label, color] = pointStatusText(record);
-    const btnW = Number(reportLayout.status_badge_width ?? 112);
-    const btnH = Number(reportLayout.status_badge_height ?? 20);
-    const btnX = x + w - btnW - 12;
-    const btnY = y + h - btnH - 1;
-    let foreground = COLORS.status_ausente_text;
-    if (label === "CONFORME ABNT") {
-      foreground = COLORS.status_conforme_text;
-    } else if (label === "VERIFICAR") {
-      foreground = COLORS.status_verificar_text;
-    }
-    // Indicador técnico vetorial: base neutra e filete na cor do estado.
-    page.drawRectangle({ x: btnX, y: btnY, width: btnW, height: btnH, color: rgbColor(COLORS.light_green, pdflib) });
-    page.drawRectangle({ x: btnX, y: btnY, width: 2, height: btnH, color: rgbColor(foreground, pdflib) });
-    const iconX = btnX + 10;
-    const iconY = btnY + btnH / 2;
-    const ink = rgbColor(foreground, pdflib);
-    if (label === "CONFORME ABNT") {
-      page.drawLine({ start: { x: iconX - 2.5, y: iconY }, end: { x: iconX - 0.7, y: iconY - 1.8 }, color: ink, thickness: 1 });
-      page.drawLine({ start: { x: iconX - 0.7, y: iconY - 1.8 }, end: { x: iconX + 2.8, y: iconY + 2 }, color: ink, thickness: 1 });
-    } else if (label === "VERIFICAR") {
-      page.drawLine({ start: { x: iconX, y: iconY - 0.5 }, end: { x: iconX, y: iconY + 2.5 }, color: ink, thickness: 1 });
-      page.drawCircle({ x: iconX, y: iconY - 2.2, size: 0.55, color: ink });
-    } else {
-      page.drawLine({ start: { x: iconX - 2.5, y: iconY }, end: { x: iconX + 2.5, y: iconY }, color: ink, thickness: 1 });
-    }
-    drawText(page, label, btnX + 18, btnY + (btnH - 6.6) / 2 + 1.2, 6.6, foreground, true, fonts, pdflib);
+    const [label] = pointStatusText(record);
+    // Status em texto alinhado à direita, com marcador quadrado na cor do estado. Sem caixa nem ícone.
+    const statusColorText = label === "CONFORME ABNT"
+      ? COLORS.status_conforme_text
+      : label === "VERIFICAR"
+        ? COLORS.status_verificar_text
+        : COLORS.status_ausente_text;
+    const statusSize = 7;
+    const statusWidth = fonts.bold.widthOfTextAtSize(sanitizeForWinAnsi(label), statusSize);
+    const markerSize = 4.5;
+    const statusBaseline = y + h - 12;
+    const textX = x + w - 12 - statusWidth;
+    const markerX = textX - 5 - markerSize;
+    page.drawRectangle({ x: markerX, y: statusBaseline, width: markerSize, height: markerSize, color: rgbColor(statusColorText, pdflib) });
+    drawText(page, label, textX, statusBaseline, statusSize, statusColorText, true, fonts, pdflib);
   };
 
   const drawFooter = (page, config, fonts, pdflib) => {
