@@ -35,23 +35,46 @@
       .map((r) => r.point_name || "N/D");
     const belowLimit = summary.all_below_configured_vibration_limit;
 
+    // Índice executivo: informativo, separado da conformidade normativa.
     let vibrationStatus;
-    let statusFinal;
     if (belowLimit === false) {
       vibrationStatus = `⚠️ Índices de vibração: acima de ${fmtLimit(
         vibLimit
       )} mm/s. Pontos: ${
         overLimitPoints.length ? overLimitPoints.join(", ") : "N/D"
       }.`;
-      statusFinal = `⚠️ *STATUS:* Verificar pontos acima do limite da *${baseNormativa}*.`;
     } else if (belowLimit === true) {
       vibrationStatus = `✅ Índices de vibração: abaixo de ${fmtLimit(
         vibLimit
       )} mm/s.`;
-      statusFinal = `✅ *STATUS:* Todos os parâmetros estão em conformidade com a *${baseNormativa}*.`;
     } else {
       vibrationStatus = "⚠️ Índices de vibração: dados insuficientes para avaliação.";
-      statusFinal = `⚠️ *STATUS:* Verificar dados ausentes para a *${baseNormativa}*.`;
+    }
+
+    // Status normativo: derivado dos critérios da NBR 9653, nunca do índice executivo.
+    const allConforme = summary.all_conforme_abnt;
+    const exceedancePoints = summary.nbr_exceedance_points || [];
+    const missingPoints = summary.missing_evaluation_points || [];
+    const statusLines = [];
+    if (allConforme === false) {
+      statusLines.push(
+        `⚠️ *STATUS:* Verificar pontos acima dos limites da *${baseNormativa}*:`
+      );
+      for (const entry of exceedancePoints) {
+        const details = (entry.exceedances || [])
+          .map((item) => window.SismoCompliance.formatExceedance(item))
+          .join("; ");
+        statusLines.push(`   • ${entry.point_name || "N/D"}: ${details}`);
+      }
+      if (missingPoints.length) {
+        statusLines.push(`   • Dado ausente para avaliação: ${missingPoints.join(", ")}`);
+      }
+    } else if (allConforme === true) {
+      statusLines.push(
+        `✅ *STATUS:* Todos os parâmetros estão em conformidade com a *${baseNormativa}*.`
+      );
+    } else {
+      statusLines.push(`⚠️ *STATUS:* Verificar dados ausentes para a *${baseNormativa}*.`);
     }
 
     const pointLines = [];
@@ -79,7 +102,7 @@
       ...pointLines,
       "",
       "---",
-      statusFinal,
+      ...statusLines,
       "",
       "_Consulte a imagem anexa para mais detalhes._",
       "",

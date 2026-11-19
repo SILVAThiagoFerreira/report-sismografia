@@ -31,6 +31,8 @@ Receber arquivos CSV de sismografia, validar os registros e gerar um relatório 
 - A ordem dos registros segue a ordem do CSV e, quando houver múltiplos arquivos, a ordem de seleção.
 - A validação falha explicitamente se não houver registros válidos.
 - O status de vibração usa o limite configurado na própria interface.
+- A conformidade normativa usa a curva NBR 9653 aplicada à frequência de cada eixo e o limite de PSPL (134 dB(L)). Cada ponto que ultrapassa um critério aparece explicitamente na nota WhatsApp, na conclusão e no cartão do ponto; o índice executivo configurado na interface não define conformidade normativa.
+- PPV sem frequência do eixo ou PSPL ausente é dado ausente (`DADO AUSENTE`), nunca conformidade implícita.
 - Os dados brutos são preservados no JSON exportado.
 
 ## Validações

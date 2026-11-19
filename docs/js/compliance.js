@@ -20,6 +20,24 @@
     return points[points.length - 1][1];
   };
 
+  const AXIS_FIELDS = {
+    Tran: "tran_ppv_mm_s",
+    Vert: "vert_ppv_mm_s",
+    Long: "long_ppv_mm_s",
+  };
+
+  // Mesmo formato de src/measurements.format_number (vírgula decimal).
+  const fmtDecimal = (value, digits) =>
+    Number(value).toFixed(digits).replace(".", ",");
+
+  // Texto curto e auditável de um critério normativo ultrapassado (espelha src/compliance.format_exceedance).
+  const formatExceedance = (item) => {
+    if (item.criterion === "pspl") {
+      return `PSPL ${fmtDecimal(item.value, 1)} dB(L) > ${fmtDecimal(item.limit, 1)} dB(L)`;
+    }
+    return `${item.axis} ${fmtDecimal(item.value, 3)} mm/s > ${fmtDecimal(item.limit, 2)} mm/s a ${fmtDecimal(item.freq_hz, 1)} Hz`;
+  };
+
   const axisValues = (r) => [
     ["Tran", r.tran_ppv_mm_s, r.tran_freq_hz],
     ["Vert", r.vert_ppv_mm_s, r.vert_freq_hz],
@@ -34,9 +52,13 @@
     const psplLimit = Number(limits.sound_pressure_db ?? 134.0);
     const vibStatusLimit = Number(limits.vibration_status_mm_s ?? 0.8);
 
+    const missingCriteria = [];
     const axes = axisValues(record).map(([axis, ppv, freq]) => {
       const lim = interpolateLimit(freq, curve);
       const conforming = ppv == null || lim == null ? null : ppv <= lim;
+      if (ppv != null && lim == null) {
+        missingCriteria.push(`${AXIS_FIELDS[axis]}:freq_hz`);
+      }
       return {
         axis,
         ppv_mm_s: ppv,
@@ -68,15 +90,49 @@
 
     const pspl = record.pspl_db;
     const soundOk = pspl == null ? null : pspl <= psplLimit;
+    if (pspl == null) missingCriteria.push("pspl_db");
     const vibStatusOk =
       vibrationIndex == null ? null : vibrationIndex <= vibStatusLimit;
     const nbrChecks = axes
       .map((a) => a.conforme_nbr9653)
       .filter((v) => v !== null);
-    const nbrVibrationOk = nbrChecks.length ? nbrChecks.every(Boolean) : null;
+    // Eixo com PPV sem limite de curva (frequência ausente) não pode ser avaliado.
+    const unevaluableAxis = axes.some(
+      (a) => a.ppv_mm_s != null && a.nbr9653_limit_mm_s == null
+    );
+    const nbrVibrationOk = unevaluableAxis
+      ? null
+      : nbrChecks.length ? nbrChecks.every(Boolean) : null;
 
-    const overallChecks = [soundOk, nbrVibrationOk].filter((v) => v !== null);
-    const overallOk = overallChecks.length ? overallChecks.every(Boolean) : null;
+    // Ultrapassagens explícitas: fonte única das mensagens de não conformidade.
+    const nbrExceedances = [];
+    if (soundOk === false) {
+      nbrExceedances.push({
+        criterion: "pspl",
+        axis: null,
+        value: pspl,
+        limit: psplLimit,
+        freq_hz: null,
+      });
+    }
+    for (const a of axes) {
+      if (a.conforme_nbr9653 === false) {
+        nbrExceedances.push({
+          criterion: "ppv_nbr9653",
+          axis: a.axis,
+          value: a.ppv_mm_s,
+          limit: a.nbr9653_limit_mm_s,
+          freq_hz: a.freq_hz,
+        });
+      }
+    }
+
+    // Três estados: qualquer falha reprova; qualquer dado ausente deixa o ponto sem avaliação completa.
+    const overallChecks = [soundOk, nbrVibrationOk];
+    let overallOk;
+    if (overallChecks.includes(false)) overallOk = false;
+    else if (overallChecks.includes(null)) overallOk = null;
+    else overallOk = true;
 
     record.evaluation = {
       axis_results: axes,
@@ -90,6 +146,8 @@
       sound_ok: soundOk,
       nbr_vibration_ok: nbrVibrationOk,
       overall_conforme_abnt: overallOk,
+      nbr_exceedances: nbrExceedances,
+      missing_criteria: missingCriteria,
     };
     return record;
   };
@@ -158,6 +216,15 @@
       all_below_configured_vibration_limit: vibStatusValues.length
         ? vibStatusValues.every(Boolean)
         : null,
+      nbr_exceedance_points: records
+        .filter((r) => (r.evaluation?.nbr_exceedances || []).length > 0)
+        .map((r) => ({
+          point_name: r.point_name || "N/D",
+          exceedances: r.evaluation.nbr_exceedances,
+        })),
+      missing_evaluation_points: records
+        .filter((r) => r.evaluation?.overall_conforme_abnt == null)
+        .map((r) => r.point_name || "N/D"),
       max_pspl: {
         value_db: maxPsplRecord?.pspl_db ?? null,
         point_name: maxPsplRecord?.point_name ?? null,
@@ -183,6 +250,7 @@
 
   window.SismoCompliance = {
     interpolateLimit,
+    formatExceedance,
     evaluateRecord,
     evaluateRecords,
     campaignSummary,

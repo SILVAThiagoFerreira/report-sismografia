@@ -13,6 +13,12 @@
   const CHART_TO_POINTS_GAP = 8;
   const CHARTS_TOP_LIMIT = 484;
   const MARGIN = 28;
+  // Mesmo mapeamento de src/compliance.AXIS_FIELDS (Python do projeto principal).
+  const AXIS_FIELDS = {
+    Tran: "tran_ppv_mm_s",
+    Vert: "vert_ppv_mm_s",
+    Long: "long_ppv_mm_s",
+  };
 
   const COLORS = {
     red: palette.enaex_red || "#E20613",
@@ -169,6 +175,55 @@
     }
   };
 
+  // Corta o texto com reticências para caber na largura (espelha _fit_text em src/report.py).
+  const fitText = (text, size, maxWidth, font) => {
+    const safe = sanitizeForWinAnsi(text);
+    if (font.widthOfTextAtSize(safe, size) <= maxWidth) return safe;
+    let trimmed = safe;
+    while (trimmed && font.widthOfTextAtSize(`${trimmed}...`, size) > maxWidth) {
+      trimmed = trimmed.slice(0, -1);
+    }
+    return `${trimmed.trimEnd()}...`;
+  };
+
+  const conformityText = (summary) => {
+    if (summary.all_conforme_abnt === true) {
+      return "Todos os pontos abaixo dos limites da ABNT NBR 9653:2018.";
+    }
+    const exceedanceNames = (summary.nbr_exceedance_points || []).map((e) => e.point_name || "N/D");
+    const missingNames = summary.missing_evaluation_points || [];
+    const parts = [];
+    if (exceedanceNames.length) {
+      parts.push(`Acima da ABNT NBR 9653:2018: ${exceedanceNames.join(", ")} (ver cartões)`);
+    }
+    if (missingNames.length) {
+      parts.push(`Dado ausente para avaliação: ${missingNames.join(", ")}`);
+    }
+    return parts.length
+      ? parts.join("; ")
+      : "Há ponto(s) acima de limite ou com dado ausente para avaliação.";
+  };
+
+  const exceededFields = (record) => {
+    const fields = new Set();
+    for (const item of record.evaluation?.nbr_exceedances || []) {
+      if (item.criterion === "pspl") fields.add("pspl_db");
+      else if (item.criterion === "ppv_nbr9653") fields.add(AXIS_FIELDS[item.axis]);
+    }
+    return fields;
+  };
+
+  const pointReasonText = (record) => {
+    const items = record.evaluation?.nbr_exceedances || [];
+    if (items.length) {
+      return items.map((item) => window.SismoCompliance.formatExceedance(item)).join(" · ");
+    }
+    if (record.evaluation?.overall_conforme_abnt == null) {
+      return "Dado ausente para avaliação ABNT";
+    }
+    return "";
+  };
+
   const drawConclusion = (page, x, y, w, h, records, summary, config, fonts, pdflib) => {
     const reportLayout = config.report_layout || {};
     const headerHeight = Number(reportLayout.section_header_height ?? 20);
@@ -176,7 +231,7 @@
     const accentWidth = Number(reportLayout.section_accent_width ?? 26);
     drawSectionHeader(page, x + 12, y + h - headerHeight, w - 24, headerHeight, config.report_text?.conclusion_title || "Conclusão Técnica", COLORS.dark, fonts, pdflib, "left", ruleWidth, accentWidth);
     const rows = [
-      ["Conformidade", summary.all_conforme_abnt ? "Todos os pontos abaixo dos limites da ABNT NBR 9653:2018." : "Há ponto(s) acima de limite ou com dado ausente para avaliação."],
+      ["Conformidade", conformityText(summary)],
       ["Maior PSPL", `${fmtNum(summary.max_pspl?.value_db, 1, true, summary.max_pspl?.qualifier)} dB(L) | ${summary.max_pspl?.point_name || "N/D"}`],
       ["Maior PPV", `${fmtNum(summary.max_ppv?.value_mm_s, 3, true, summary.max_ppv?.qualifier)} mm/s | ${summary.max_ppv?.point_name || "N/D"}`],
       ["Maior PVS", `${fmtNum(summary.max_pvs?.value_mm_s, 3, true, summary.max_pvs?.qualifier)} mm/s | ${summary.max_pvs?.point_name || "N/D"}`],
@@ -189,7 +244,10 @@
       const [label, value] = rows[i];
       const yy = tableY + (rows.length - 1 - i) * rowH;
       drawText(page, label, tableX + 6, yy + 3, 7, COLORS.text, true, fonts, pdflib);
-      drawText(page, value, tableX + col1 + 6, yy + 3, 7, COLORS.text, false, fonts, pdflib);
+      const valueColor = label === "Conformidade" && summary.all_conforme_abnt === false
+        ? COLORS.status_verificar_text
+        : COLORS.text;
+      drawText(page, fitText(value, 7, w - 24 - col1 - 12, fonts.regular), tableX + col1 + 6, yy + 3, 7, valueColor, false, fonts, pdflib);
     }
   };
 
@@ -218,36 +276,43 @@
     const tableY = y + 7;
     const rowH = 11;
     const labelW = 42;
+    // Cada célula carrega o campo medido: células que ultrapassam a norma ficam em vermelho.
     const colPairs = [
       [
-        ["Data", fmtDateIso(record.event_date)],
-        ["PSPL", `${fmtRecordNum(record, "pspl_db", 1)} dB(L)`],
-        ["Mic", `${fmtRecordNum(record, "mic_freq_hz", 1)} Hz`],
+        ["Data", fmtDateIso(record.event_date), null],
+        ["PSPL", `${fmtRecordNum(record, "pspl_db", 1)} dB(L)`, "pspl_db"],
+        ["Mic", `${fmtRecordNum(record, "mic_freq_hz", 1)} Hz`, null],
       ],
       [
-        ["PVS", `${fmtRecordNum(record, "pvs_mm_s", 3)} mm/s`],
-        ["SD", fmtRecordNum(record, "scaled_distance", 1)],
-        ["Dist / Carga", `${fmtRecordNum(record, "gps_distance_m", 1)} m | ${fmtRecordNum(record, "charge_kg", 1)} kg`],
+        ["PVS", `${fmtRecordNum(record, "pvs_mm_s", 3)} mm/s`, null],
+        ["SD", fmtRecordNum(record, "scaled_distance", 1), null],
+        ["Dist / Carga", `${fmtRecordNum(record, "gps_distance_m", 1)} m | ${fmtRecordNum(record, "charge_kg", 1)} kg`, null],
       ],
       [
-        ["Tran", `${fmtRecordNum(record, "tran_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "tran_freq_hz", 1)} Hz`],
-        ["Vert", `${fmtRecordNum(record, "vert_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "vert_freq_hz", 1)} Hz`],
-        ["Long", `${fmtRecordNum(record, "long_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "long_freq_hz", 1)} Hz`],
+        ["Tran", `${fmtRecordNum(record, "tran_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "tran_freq_hz", 1)} Hz`, "tran_ppv_mm_s"],
+        ["Vert", `${fmtRecordNum(record, "vert_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "vert_freq_hz", 1)} Hz`, "vert_ppv_mm_s"],
+        ["Long", `${fmtRecordNum(record, "long_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "long_freq_hz", 1)} Hz`, "long_ppv_mm_s"],
       ],
     ];
+    const exceeded = exceededFields(record);
     const blockW = 135;
     for (let blockIdx = 0; blockIdx < colPairs.length; blockIdx++) {
       const rows = colPairs[blockIdx];
       const bx = tableX + blockIdx * (blockW + 5);
       for (let i = 0; i < rows.length; i++) {
-        const [label, value] = rows[i];
+        const [label, value, field] = rows[i];
         const yy = tableY + (2 - i) * rowH;
         page.drawRectangle({
           x: bx, y: yy, width: labelW, height: rowH,
           color: rgbColor(COLORS.light_green, pdflib),
         });
+        const isExceeded = field !== null && exceeded.has(field);
         drawText(page, label, bx + 5, yy + 3, 5.8, COLORS.text, true, fonts, pdflib);
-        drawText(page, value, bx + labelW + 5, yy + 3, 5.8, COLORS.text, false, fonts, pdflib);
+        drawText(
+          page, value, bx + labelW + 5, yy + 3, 5.8,
+          isExceeded ? COLORS.status_verificar_text : COLORS.text,
+          isExceeded, fonts, pdflib
+        );
       }
     }
     const [label, color] = pointStatusText(record);
@@ -277,6 +342,21 @@
       page.drawLine({ start: { x: iconX - 2.5, y: iconY }, end: { x: iconX + 2.5, y: iconY }, color: ink, thickness: 1 });
     }
     drawText(page, label, btnX + 18, btnY + (btnH - 6.6) / 2 + 1.2, 6.6, foreground, true, fonts, pdflib);
+
+    // Motivo do status no próprio cartão, à esquerda do selo, na mesma linha do nome.
+    const reason = pointReasonText(record);
+    if (reason) {
+      const nameText = sanitizeForWinAnsi(String(record.point_name || "PONTO MONITORADO").toUpperCase());
+      const nameW = fonts.bold.widthOfTextAtSize(nameText, 8.3);
+      const reasonRight = btnX - 8;
+      const maxW = reasonRight - (x + 12 + nameW + 14);
+      if (maxW > 40) {
+        const reasonColor = label === "VERIFICAR" ? COLORS.status_verificar_text : COLORS.muted;
+        const txt = fitText(reason, 6, maxW, fonts.regular);
+        const txtW = fonts.regular.widthOfTextAtSize(txt, 6);
+        drawText(page, txt, reasonRight - txtW, y + h - 12, 6, reasonColor, false, fonts, pdflib);
+      }
+    }
   };
 
   const drawFooter = (page, config, fonts, pdflib) => {
