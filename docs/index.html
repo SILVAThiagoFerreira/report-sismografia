@@ -14,51 +14,34 @@
       href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=20261030-preview" />
+    <link rel="stylesheet" href="styles.css?v=layout2" />
 
     <!-- Dependências fixadas; os dados escolhidos permanecem no navegador. -->
     <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs" type="module"></script>
 
-    <script src="js/config.js?v=20261030-design" defer></script>
-    <script src="js/parser.js?v=8445c8a" defer></script>
-    <script src="js/validation.js?v=8445c8a" defer></script>
+    <script src="js/config.js?v=nbr-status-1" defer></script>
+    <script src="js/parser.js?v=nbr-status-1" defer></script>
+    <script src="js/validation.js?v=nbr-status-1" defer></script>
     <script src="js/compliance.js?v=nbr-status-1" defer></script>
     <script src="js/whatsapp.js?v=nbr-status-1" defer></script>
-    <script src="js/charts.js?v=20261030-design" defer></script>
+    <script src="js/charts.js?v=nbr-status-1" defer></script>
     <script src="js/report.js?v=nbr-status-1" defer></script>
-    <script src="js/app.js?v=20261030-preview" defer></script>
+    <script src="js/app.js?v=layout2" defer></script>
   </head>
   <body>
     <header class="enaex-band"><a class="enaex-band__brand" href="./" aria-label="Enaex Brasil, início"><img src="assets/enaex-white.png" alt="Enaex Brasil" /></a><p class="enaex-band__title">Report Sismográfico</p><span class="enaex-band__site">US Vale Verde</span></header>
 
     <main class="shell page">
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__copy">
-          <p class="eyebrow eyebrow--accent">Monitoramento sismográfico</p>
-          <h1 id="hero-title">Report Sismográfico</h1>
-          <p class="hero__subtitle">Selecione os CSVs da campanha e baixe PDF, PNG e nota para WhatsApp.</p>
-          <div class="hero__note"><span class="hero__note-dot" aria-hidden="true"></span>Processamento local no navegador</div>
-        </div>
-      </section>
-
-      <section class="section-head" aria-labelledby="upload-title">
-        <div>
-          <p class="eyebrow eyebrow--accent">Entrada</p>
-          <h2 id="upload-title">Gerar relatório</h2>
-        </div>
-        <p class="section-head__text">Um arquivo por ponto. Você pode selecionar a campanha inteira de uma vez.</p>
+        <p class="eyebrow eyebrow--accent">Monitoramento sismográfico</p>
+        <h1 id="hero-title">Report Sismográfico</h1>
+        <p class="hero__subtitle">Anexe os CSVs e gere PDF, PNG e nota para WhatsApp.</p>
       </section>
 
       <section class="panel" aria-labelledby="upload-title">
-        <div class="panel__intro">
-          <div>
-            <span class="panel__kicker">Arquivos .IDFW.CSV</span>
-            <h3>Selecione os sismogramas</h3>
-          </div>
-          <span class="panel__hint">Sem envio para servidor</span>
-        </div>
+        <h2 id="upload-title" class="visually-hidden">Anexar CSVs</h2>
 
         <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Selecionar CSVs">
           <input id="file-input" type="file" accept=".csv,.CSV" multiple hidden />
@@ -70,17 +53,9 @@
             </svg>
           </div>
           <div class="dropzone__copy">
-            <p class="dropzone__title">Arraste os CSVs aqui</p>
+            <p class="dropzone__title">Arraste os CSVs <span class="mono">.IDFW.CSV</span> aqui</p>
             <p class="dropzone__hint">ou <button type="button" class="linklike" id="pick-btn">selecione do computador</button></p>
           </div>
-        </div>
-
-        <div class="example-row">
-          <div class="example-row__copy">
-            <span class="example-row__kicker">Demonstração</span>
-            <span class="example-row__text">Carregue três CSVs demonstrativos para conhecer o fluxo.</span>
-          </div>
-          <button id="example-btn" type="button" class="btn btn--ghost">Carregar exemplo</button>
         </div>
 
         <ul id="file-list" class="file-list" aria-live="polite"></ul>
@@ -111,6 +86,7 @@
         </details>
 
         <div class="panel__actions">
+          <button id="example-btn" type="button" class="btn btn--ghost btn--example">Carregar exemplo</button>
           <button id="clear-btn" type="button" class="btn btn--ghost" hidden>Limpar</button>
           <button id="generate-btn" type="button" class="btn btn--primary" disabled>
             <span class="btn__label">Gerar relatório</span>
@@ -122,39 +98,34 @@
       </section>
 
       <section id="results-section" class="results" hidden aria-labelledby="results-title">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow eyebrow--accent">Saída</p>
-            <h2 id="results-title">Arquivos prontos</h2>
-          </div>
-          <p class="section-head__text">Visualize ou baixe cada arquivo. O ZIP reúne tudo.</p>
+        <div class="results__head">
+          <h2 id="results-title">Relatório gerado</h2>
+          <span id="zip-meta" class="results__meta"></span>
         </div>
 
-        <section class="report-preview" aria-labelledby="preview-title">
-          <div class="report-preview__heading">
-            <div>
-              <p class="eyebrow eyebrow--accent">Pré-visualização</p>
-              <h3 id="preview-title">Confira seu relatório</h3>
-              <p>Veja abaixo todas as páginas do PDF gerado.</p>
-            </div>
-            <a id="preview-open" class="tool-link" href="#" target="_blank" rel="noopener">Abrir PDF</a>
-          </div>
-          <div id="report-preview-pages" class="report-preview__pages" aria-label="Páginas do relatório"></div>
-        </section>
-
-        <div class="tool-grid tool-grid--group" id="results-grid"></div>
-
-        <div class="results__zip">
-          <a id="zip-link" class="btn btn--primary" href="#" download>
-            <span class="btn__label">Baixar tudo em ZIP</span>
+        <div class="results__body">
+          <a id="preview-link" class="preview" target="_blank" rel="noopener" aria-label="Abrir relatório em tamanho real">
+            <img id="preview-img" alt="Pré-visualização do relatório onepage" />
           </a>
-          <span id="zip-meta" class="results__zip-meta"></span>
+
+          <div class="results__side">
+            <div id="results-grid" class="files"></div>
+
+            <a id="zip-link" class="btn btn--primary btn--block" href="#" download>
+              <span class="btn__label">Baixar tudo em ZIP</span>
+            </a>
+
+            <details class="note">
+              <summary>Ver nota para WhatsApp</summary>
+              <pre id="note-text"></pre>
+            </details>
+          </div>
         </div>
       </section>
 
-      <footer class="page-footer" aria-label="Rodapé">
-        <p class="page-footer__meta"><span class="page-footer__dot" aria-hidden="true"></span>Report Sismográfico · USMVV</p>
-        <p class="page-footer__meta">DNA · ENAEX</p>
+      <footer class="page-footer">
+        <span>Processamento local · Report Sismográfico</span>
+        <span>DNA · ENAEX</span>
       </footer>
     </main>
   </body>
