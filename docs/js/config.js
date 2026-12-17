@@ -39,7 +39,7 @@ window.SISMO_CONFIG = {
   },
   charts: {
     figure_width: 9.0,
-    figure_height: 4.8,
+    figure_height: 5.5,
     web_figure_width: 6.5,
     figure_dpi: 220,
     title_font_size: 11.0,
@@ -62,7 +62,7 @@ window.SISMO_CONFIG = {
   report_layout: {
     page_margin: 28.0,
     chart_column_gap: 14.0,
-    chart_inner_padding: 6.0,
+    chart_inner_padding: 2.0,
     card_radius: 3.0,
     card_border_width: 0.55,
     section_header_height: 20.0,
@@ -70,8 +70,8 @@ window.SISMO_CONFIG = {
     section_accent_width: 26.0,
     chart_header_height: 20.0,
     point_header_height: 17.0,
-    chart_to_points_gap: 16.0,
-    charts_top_limit: 484.0,
+    chart_to_points_gap: 12.0,
+    charts_top_limit: 488.0,
     footer_height: 30.0,
     footer_accent_height: 1.5,
     footer_side_padding: 28.0,

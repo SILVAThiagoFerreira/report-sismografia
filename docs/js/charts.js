@@ -14,7 +14,7 @@
 
   const DPI = 220;
   const DEFAULT_FIGURE_WIDTH_IN = 9.0;
-const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
+const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
   const DEFAULT_WEB_FIGURE_WIDTH_IN = 6.5;
 
   const canvasDimensions = (config = {}) => {
@@ -47,8 +47,8 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
   const AX_MARGIN = {
     left: 0.09,
     right: 0.965, // legenda fica abaixo do gráfico
-    top: 0.96,
-    bottom: 0.18,
+    top: 0.975,
+    bottom: 0.15,
   };
 
   // ------- helpers gerais -------
@@ -609,7 +609,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
         { label: "Pressão sonora (dB)", color: COLORS.red, marker: "o" },
       ],
       box.x + box.w / 2,
-      box.y + box.h + 112
+      box.y + box.h + 100
     );
 
     return canvas;
@@ -838,7 +838,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
       ctx,
       legendEntries,
       outerLeft + outerW / 2,
-      axBottom.box.y + axBottom.box.h + 112
+      axBottom.box.y + axBottom.box.h + 100
     );
 
     return canvas;
