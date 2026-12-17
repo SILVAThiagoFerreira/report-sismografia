@@ -269,16 +269,25 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     ctx.restore();
   };
 
-  // ------- anotações de pontos (sem sobreposição) -------
+  // ------- anotações de pontos: posição livre com linha-guia -------
 
-  // Folga em torno de cada marcador (raio ~10 px + respiro) e de cada linha.
+  // Raio visual dos marcadores (ver drawScatter) e áreas que o texto não pode cobrir.
+  const MARKER_RADIUS_PX = 10;
   const MARKER_CLEARANCE_PX = 14;
   const LINE_CLEARANCE_PX = 5;
-  // Candidatos testados do mais próximo ao mais distante do ponto.
-  const LABEL_DISTANCES_PX = [12, 22, 34, 48, 64];
-  // Oito direções (y cresce para baixo no canvas); acima e à direita vêm primeiro.
-  const LABEL_DIRECTIONS = [
-    [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1],
+  // Rótulo a até esta distância do ponto fica encostado nele, sem linha-guia.
+  const ADJACENT_PX = 16;
+  // Passo da busca de posições livres dentro da área do gráfico.
+  const GRID_STEP_PX = 8;
+  // Quantos candidatos mais baratos recebem a verificação completa de linha-guia.
+  const REFINE_TOP_K = 80;
+  const SAMPLE_STEP_PX = 3;
+  const LEADER_WIDTH_PX = 2;
+  const LEADER_COST_PER_PX = 2;
+  const RING_DISTANCE_PX = 12;
+  // Oito posições encostadas ao ponto, nesta ordem de preferência.
+  const RING_DIRECTIONS = [
+    [0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1],
   ];
 
   const rectOverlap = (a, b) => {
@@ -289,6 +298,14 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     if (x1 <= x0 || y1 <= y0) return 0;
     return (x1 - x0) * (y1 - y0);
   };
+
+  const pointInRect = (p, r) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
+
+  const outsideDistance = (r, box) =>
+    Math.max(0, box.x - r.x0) +
+    Math.max(0, r.x1 - (box.x + box.w)) +
+    Math.max(0, box.y - r.y0) +
+    Math.max(0, r.y1 - (box.y + box.h));
 
   // Ticks em múltiplos exatos do passo configurado (ex.: 0, 0,2, 0,4 ...).
   const stepTicks = (min, max, step) => {
@@ -309,32 +326,31 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     return { w: textW + 6, h: lines.length * lineH + 4, lineH };
   };
 
-  // Caixas (px do canvas) que nenhum rótulo deve cobrir: marcadores e linhas.
+  // Marcadores e linhas de referência (px do canvas) que nenhum rótulo deve cobrir.
   const buildObstacles = (ax, spec = {}) => {
-    const { box } = ax;
     const markers = (spec.points || []).map((p) => {
-      const px = ax.xToPx(p.x);
-      const py = ax.yToPx(p.y);
+      const cx = ax.xToPx(p.x);
+      const cy = ax.yToPx(p.y);
       return {
-        x0: px - MARKER_CLEARANCE_PX,
-        y0: py - MARKER_CLEARANCE_PX,
-        x1: px + MARKER_CLEARANCE_PX,
-        y1: py + MARKER_CLEARANCE_PX,
+        cx,
+        cy,
+        x0: cx - MARKER_CLEARANCE_PX,
+        y0: cy - MARKER_CLEARANCE_PX,
+        x1: cx + MARKER_CLEARANCE_PX,
+        y1: cy + MARKER_CLEARANCE_PX,
       };
     });
     const lines = [];
     for (const y of spec.hLines || []) {
       const py = ax.yToPx(y);
-      lines.push({ x0: box.x, y0: py - LINE_CLEARANCE_PX, x1: box.x + box.w, y1: py + LINE_CLEARANCE_PX });
+      lines.push({ x0: ax.box.x, y0: py - LINE_CLEARANCE_PX, x1: ax.box.x + ax.box.w, y1: py + LINE_CLEARANCE_PX });
     }
     for (const curve of spec.polylines || []) {
       for (let i = 1; i < curve.length; i++) {
-        const [xa, ya] = curve[i - 1];
-        const [xb, yb] = curve[i];
-        const x0 = ax.xToPx(xa);
-        const y0 = ax.yToPx(ya);
-        const x1 = ax.xToPx(xb);
-        const y1 = ax.yToPx(yb);
+        const x0 = ax.xToPx(curve[i - 1][0]);
+        const y0 = ax.yToPx(curve[i - 1][1]);
+        const x1 = ax.xToPx(curve[i][0]);
+        const y1 = ax.yToPx(curve[i][1]);
         const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6));
         for (let s = 0; s <= steps; s++) {
           const t = s / steps;
@@ -352,27 +368,70 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     return { markers, lines };
   };
 
-  // Score 0 = rótulo livre. Penaliza sobreposição, distância e saída da área do gráfico.
-  const scoreLabel = (rect, placed, obstacles, box, distance) => {
-    // Distância pesa mais que antes: o rótulo deve ficar colado ao seu próprio ponto.
-    let score = distance * 20;
-    for (const other of placed) score += 10 * rectOverlap(rect, other);
-    for (const other of obstacles.markers) score += 6 * rectOverlap(rect, other);
-    for (const other of obstacles.lines) score += 4 * rectOverlap(rect, other);
-    score += 20 * (
-      Math.max(0, box.x - rect.x0) +
-      Math.max(0, rect.x1 - (box.x + box.w)) +
-      Math.max(0, box.y - rect.y0) +
-      Math.max(0, rect.y1 - (box.y + box.h))
-    );
-    return score;
+  // Caixa do rótulo quando encostado no ponto: o lado voltado para o ponto toca a âncora.
+  const ringRect = (anchorX, anchorY, w, h, ux, uy) => {
+    const ax0 = anchorX + ux * RING_DISTANCE_PX;
+    const ay0 = anchorY + uy * RING_DISTANCE_PX;
+    const x0 = ux > 0.5 ? ax0 : ux < -0.5 ? ax0 - w : ax0 - w / 2;
+    const y0 = uy < -0.5 ? ay0 - h : uy > 0.5 ? ay0 : ay0 - h / 2;
+    return { x0, y0, x1: x0 + w, y1: y0 + h };
   };
 
-  // Caixa do rótulo: o lado voltado para o ponto encosta na âncora.
-  const labelRect = (anchorX, anchorY, w, h, ux, uy) => {
-    const x0 = ux > 0.5 ? anchorX : ux < -0.5 ? anchorX - w : anchorX - w / 2;
-    const y0 = uy < -0.5 ? anchorY - h : uy > 0.5 ? anchorY : anchorY - h / 2;
-    return { x0, y0, x1: x0 + w, y1: y0 + h };
+  // Linha-guia do ponto até o lado mais próximo do rótulo; null quando o rótulo já está encostado.
+  const leaderFor = (cx, cy, rect) => {
+    const nx = Math.min(Math.max(cx, rect.x0), rect.x1);
+    const ny = Math.min(Math.max(cy, rect.y0), rect.y1);
+    const dist = Math.hypot(nx - cx, ny - cy);
+    if (dist <= ADJACENT_PX) return null;
+    const ux = (nx - cx) / dist;
+    const uy = (ny - cy) / dist;
+    return {
+      from: { x: cx + ux * MARKER_RADIUS_PX, y: cy + uy * MARKER_RADIUS_PX },
+      to: { x: nx, y: ny },
+      length: dist - MARKER_RADIUS_PX,
+    };
+  };
+
+  const segmentsCross = (a, b, c, d) => {
+    const side = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return side(c, d, a) * side(c, d, b) < 0 && side(a, b, c) * side(a, b, d) < 0;
+  };
+
+  // Custo de base: sobreposição com rótulos, marcadores e linhas, saída do gráfico e comprimento da guia.
+  const baseCost = (rect, leader, placed, obstacles, box) => {
+    let cost = 0;
+    for (const other of placed) cost += 50 * rectOverlap(rect, other.rect);
+    for (const m of obstacles.markers) cost += 30 * rectOverlap(rect, m);
+    for (const l of obstacles.lines) cost += 20 * rectOverlap(rect, l);
+    cost += 200 * outsideDistance(rect, box);
+    if (leader) cost += LEADER_COST_PER_PX * leader.length;
+    return cost;
+  };
+
+  // Custo da linha-guia: atravessar marcadores, linhas, rótulos ou outra guia é ruim.
+  const leaderCost = (leader, own, placed, obstacles) => {
+    if (!leader) return 0;
+    let cost = 0;
+    const len = Math.hypot(leader.to.x - leader.from.x, leader.to.y - leader.from.y);
+    const steps = Math.max(1, Math.ceil(len / SAMPLE_STEP_PX));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const p = {
+        x: leader.from.x + (leader.to.x - leader.from.x) * t,
+        y: leader.from.y + (leader.to.y - leader.from.y) * t,
+      };
+      if (Math.hypot(p.x - own.cx, p.y - own.cy) < MARKER_CLEARANCE_PX) continue;
+      for (const m of obstacles.markers) {
+        if (Math.abs(m.cx - own.cx) < 0.5 && Math.abs(m.cy - own.cy) < 0.5) continue;
+        if (pointInRect(p, m)) cost += 40;
+      }
+      for (const l of obstacles.lines) if (pointInRect(p, l)) cost += 15;
+      for (const other of placed) if (pointInRect(p, other.rect)) cost += 40;
+    }
+    for (const other of placed) {
+      if (other.leader && segmentsCross(leader.from, leader.to, other.leader.from, other.leader.to)) cost += 300;
+    }
+    return cost;
   };
 
   const annotatePoints = (ax, items, fontsize, spec = {}) => {
@@ -384,26 +443,51 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
       if (x == null || y == null || !text) continue;
       const lines = String(text).split("\n");
       const { w, h, lineH } = measureLabel(ctx, lines, fontsize);
-      const px = ax.xToPx(x);
-      const py = ax.yToPx(y);
-      let best = null;
-      search: for (const d of LABEL_DISTANCES_PX) {
-        for (const [dx, dy] of LABEL_DIRECTIONS) {
-          const norm = Math.hypot(dx, dy);
-          const ux = dx / norm;
-          const uy = dy / norm;
-          const rect = labelRect(px + ux * d, py + uy * d, w, h, ux, uy);
-          const score = scoreLabel(rect, placed, obstacles, box, d);
-          if (best === null || score < best.score) best = { rect, score };
-          if (score === 0) break search;
+      const cx = ax.xToPx(x);
+      const cy = ax.yToPx(y);
+      const own = { cx, cy };
+
+      // Candidatos: as oito posições encostadas (preferidas) e a grade livre da área do gráfico.
+      const candidates = [];
+      RING_DIRECTIONS.forEach(([dx, dy], rank) => {
+        const norm = Math.hypot(dx, dy);
+        const rect = ringRect(cx, cy, w, h, dx / norm, dy / norm);
+        candidates.push({ rect, rankPenalty: rank * 0.5 });
+      });
+      for (let gy = box.y; gy <= box.y + box.h - h + 1e-6; gy += GRID_STEP_PX) {
+        for (let gx = box.x; gx <= box.x + box.w - w + 1e-6; gx += GRID_STEP_PX) {
+          candidates.push({ rect: { x0: gx, y0: gy, x1: gx + w, y1: gy + h }, rankPenalty: 0 });
         }
       }
-      placed.push(best.rect);
-      // Texto direto no ponto, sem caixa nem seta: o próprio rótulo identifica o ponto.
-      const cx = (best.rect.x0 + best.rect.x1) / 2;
+      for (const c of candidates) {
+        c.leader = leaderFor(cx, cy, c.rect);
+        c.base = baseCost(c.rect, c.leader, placed, obstacles, box) + c.rankPenalty;
+      }
+      candidates.sort((a, b) => a.base - b.base);
+
+      let best = null;
+      for (const c of candidates.slice(0, REFINE_TOP_K)) {
+        const total = c.base + leaderCost(c.leader, own, placed, obstacles);
+        if (best === null || total < best.total) best = { ...c, total };
+        if (total === 0) break;
+      }
+      placed.push({ rect: best.rect, leader: best.leader });
+
+      if (best.leader) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.gray;
+        ctx.lineWidth = LEADER_WIDTH_PX;
+        ctx.beginPath();
+        ctx.moveTo(best.leader.from.x, best.leader.from.y);
+        ctx.lineTo(best.leader.to.x, best.leader.to.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const labelCx = (best.rect.x0 + best.rect.x1) / 2;
       let ty = best.rect.y0 + fontsize * 0.95 + 2;
       for (const line of lines) {
-        fillText(ctx, line, cx, ty, { size: fontsize, color: COLORS.dark, align: "center" });
+        fillText(ctx, line, labelCx, ty, { size: fontsize, color: COLORS.dark, align: "center" });
         ty += lineH;
       }
     }
