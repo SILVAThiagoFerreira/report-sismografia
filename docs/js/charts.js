@@ -269,53 +269,17 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     ctx.restore();
   };
 
-  // ------- anotações de pontos (colisão-aware) -------
+  // ------- anotações de pontos (sem sobreposição) -------
 
-  const annotationCandidates = (x, xmid) => {
-    if (x <= xmid) {
-      return [
-        [14, 14, "left", "bottom"],
-        [14, -18, "left", "top"],
-        [-14, 14, "right", "bottom"],
-        [-14, -18, "right", "top"],
-        [24, 20, "left", "bottom"],
-        [24, -24, "left", "top"],
-        [-24, 20, "right", "bottom"],
-        [-24, -24, "right", "top"],
-      ];
-    }
-    return [
-      [-14, 14, "right", "bottom"],
-      [-14, -18, "right", "top"],
-      [14, 14, "left", "bottom"],
-      [14, -18, "left", "top"],
-      [-24, 20, "right", "bottom"],
-      [-24, -24, "right", "top"],
-      [24, 20, "left", "bottom"],
-      [24, -24, "left", "top"],
-    ];
-  };
-
-  const buildBbox = (ax, x, y, text, fontsize, dxPt, dyPt, ha, va) => {
-    // matplotlib usa offset em pontos (1 pt = DPI/72 px). O y positivo em matplotlib
-    // é para cima, então na tela do canvas invertemos o sinal do dy.
-    const pxPerPt = DPI / 72;
-    const anchorX = ax.xToPx(x) + dxPt * pxPerPt;
-    const anchorY = ax.yToPx(y) - dyPt * pxPerPt;
-    const { w, h } = measureText(ax.ctx, text.split("\n").reduce((a, b) => (b.length > a.length ? b : a)), fontsize);
-    const lines = text.split("\n");
-    const boxH = lines.length * fontsize * 1.18 + 8;
-    const boxW = w + 8;
-    let x0;
-    if (ha === "center") x0 = anchorX - boxW / 2;
-    else if (ha === "right") x0 = anchorX - boxW;
-    else x0 = anchorX;
-    let y0;
-    if (va === "center") y0 = anchorY - boxH / 2;
-    else if (va === "top") y0 = anchorY - boxH;
-    else y0 = anchorY - boxH; // "bottom" no matplotlib = a baseline mais alta, texto acima
-    return { x0, y0, x1: x0 + boxW, y1: y0 + boxH };
-  };
+  // Folga em torno de cada marcador (raio ~10 px + respiro) e de cada linha.
+  const MARKER_CLEARANCE_PX = 14;
+  const LINE_CLEARANCE_PX = 5;
+  // Candidatos testados do mais próximo ao mais distante do ponto.
+  const LABEL_DISTANCES_PX = [12, 22, 34, 48, 64];
+  // Oito direções (y cresce para baixo no canvas); acima e à direita vêm primeiro.
+  const LABEL_DIRECTIONS = [
+    [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1],
+  ];
 
   const rectOverlap = (a, b) => {
     const x0 = Math.max(a.x0, b.x0);
@@ -326,57 +290,119 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     return (x1 - x0) * (y1 - y0);
   };
 
-  const pickAnnotation = (ax, x, y, text, used, fontsize) => {
-    const xmid = (ax.xLim[0] + ax.xLim[1]) / 2;
-    const cands = annotationCandidates(x, xmid);
-    const axesBox = { x0: ax.box.x, y0: ax.box.y, x1: ax.box.x + ax.box.w, y1: ax.box.y + ax.box.h };
-    let best = null;
-    let bestScore = Infinity;
-    for (const [dx, dy, ha, va] of cands) {
-      const bbox = buildBbox(ax, x, y, text, fontsize, dx, dy, ha, va);
-      let overlap = 0;
-      for (const u of used) overlap += rectOverlap(bbox, u);
-      let outside = 0;
-      if (bbox.x0 < axesBox.x0 - 4) outside += (axesBox.x0 - 4 - bbox.x0) * 4;
-      if (bbox.y0 < axesBox.y0 - 4) outside += (axesBox.y0 - 4 - bbox.y0) * 4;
-      if (bbox.x1 > axesBox.x1 + 4) outside += (bbox.x1 - axesBox.x1 - 4) * 4;
-      if (bbox.y1 > axesBox.y1 + 4) outside += (bbox.y1 - axesBox.y1 - 4) * 4;
-      const score = overlap + outside;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { dx, dy, ha, va, bbox };
-      }
-      if (score === 0) break;
+  // Ticks em múltiplos exatos do passo configurado (ex.: 0, 0,2, 0,4 ...).
+  const stepTicks = (min, max, step) => {
+    const ticks = [];
+    const first = Math.ceil(min / step - 1e-9);
+    for (let k = first; k * step <= max + step * 1e-6; k++) {
+      ticks.push(Number((k * step).toFixed(10)));
     }
-    return best;
+    return ticks;
   };
 
-  const annotatePoints = (ax, items, fontsize) => {
-    const used = [];
-    const pxPerPt = DPI / 72;
+  const measureLabel = (ctx, lines, fontsize) => {
+    ctx.save();
+    ctx.font = `400 ${fontsize}px "IBM Plex Sans", "Segoe UI", Arial, sans-serif`;
+    const textW = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    ctx.restore();
+    const lineH = fontsize * 1.2;
+    return { w: textW + 6, h: lines.length * lineH + 4, lineH };
+  };
+
+  // Caixas (px do canvas) que nenhum rótulo deve cobrir: marcadores e linhas.
+  const buildObstacles = (ax, spec = {}) => {
+    const { box } = ax;
+    const markers = (spec.points || []).map((p) => {
+      const px = ax.xToPx(p.x);
+      const py = ax.yToPx(p.y);
+      return {
+        x0: px - MARKER_CLEARANCE_PX,
+        y0: py - MARKER_CLEARANCE_PX,
+        x1: px + MARKER_CLEARANCE_PX,
+        y1: py + MARKER_CLEARANCE_PX,
+      };
+    });
+    const lines = [];
+    for (const y of spec.hLines || []) {
+      const py = ax.yToPx(y);
+      lines.push({ x0: box.x, y0: py - LINE_CLEARANCE_PX, x1: box.x + box.w, y1: py + LINE_CLEARANCE_PX });
+    }
+    for (const curve of spec.polylines || []) {
+      for (let i = 1; i < curve.length; i++) {
+        const [xa, ya] = curve[i - 1];
+        const [xb, yb] = curve[i];
+        const x0 = ax.xToPx(xa);
+        const y0 = ax.yToPx(ya);
+        const x1 = ax.xToPx(xb);
+        const y1 = ax.yToPx(yb);
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const px = x0 + (x1 - x0) * t;
+          const py = y0 + (y1 - y0) * t;
+          lines.push({
+            x0: px - LINE_CLEARANCE_PX,
+            y0: py - LINE_CLEARANCE_PX,
+            x1: px + LINE_CLEARANCE_PX,
+            y1: py + LINE_CLEARANCE_PX,
+          });
+        }
+      }
+    }
+    return { markers, lines };
+  };
+
+  // Score 0 = rótulo livre. Penaliza sobreposição, distância e saída da área do gráfico.
+  const scoreLabel = (rect, placed, obstacles, box, distance) => {
+    let score = distance * 6;
+    for (const other of placed) score += 3 * rectOverlap(rect, other);
+    for (const other of obstacles.markers) score += 3 * rectOverlap(rect, other);
+    for (const other of obstacles.lines) score += 2 * rectOverlap(rect, other);
+    score += 6 * (
+      Math.max(0, box.x - rect.x0) +
+      Math.max(0, rect.x1 - (box.x + box.w)) +
+      Math.max(0, box.y - rect.y0) +
+      Math.max(0, rect.y1 - (box.y + box.h))
+    );
+    return score;
+  };
+
+  // Caixa do rótulo: o lado voltado para o ponto encosta na âncora.
+  const labelRect = (anchorX, anchorY, w, h, ux, uy) => {
+    const x0 = ux > 0.5 ? anchorX : ux < -0.5 ? anchorX - w : anchorX - w / 2;
+    const y0 = uy < -0.5 ? anchorY - h : uy > 0.5 ? anchorY : anchorY - h / 2;
+    return { x0, y0, x1: x0 + w, y1: y0 + h };
+  };
+
+  const annotatePoints = (ax, items, fontsize, spec = {}) => {
+    const { ctx, box } = ax;
+    const obstacles = buildObstacles(ax, spec);
+    const placed = [];
     for (const item of items) {
       const { x, y, text } = item;
       if (x == null || y == null || !text) continue;
-      const pick = pickAnnotation(ax, x, y, text, used, fontsize);
-      if (!pick) continue;
-      used.push(pick.bbox);
-      const { dx, dy, ha, va, bbox } = pick;
-      const anchorX = ax.xToPx(x) + dx * pxPerPt;
-      const anchorY = ax.yToPx(y) - dy * pxPerPt;
-
-      // Texto direto no ponto, sem caixa nem seta.
-      const { ctx } = ax;
-      // Texto (multiline centralizado).
-      const lines = text.split("\n");
-      const lineH = fontsize * 1.18;
-      let ty = bbox.y0 + 4 + fontsize; // baseline da primeira linha
-      const tx = (bbox.x0 + bbox.x1) / 2;
+      const lines = String(text).split("\n");
+      const { w, h, lineH } = measureLabel(ctx, lines, fontsize);
+      const px = ax.xToPx(x);
+      const py = ax.yToPx(y);
+      let best = null;
+      search: for (const d of LABEL_DISTANCES_PX) {
+        for (const [dx, dy] of LABEL_DIRECTIONS) {
+          const norm = Math.hypot(dx, dy);
+          const ux = dx / norm;
+          const uy = dy / norm;
+          const rect = labelRect(px + ux * d, py + uy * d, w, h, ux, uy);
+          const score = scoreLabel(rect, placed, obstacles, box, d);
+          if (best === null || score < best.score) best = { rect, score };
+          if (score === 0) break search;
+        }
+      }
+      placed.push(best.rect);
+      // Texto direto no ponto, sem caixa nem seta: o próprio rótulo identifica o ponto.
+      const cx = (best.rect.x0 + best.rect.x1) / 2;
+      let ty = best.rect.y0 + fontsize * 0.95 + 2;
       for (const line of lines) {
-        fillText(ctx, line, tx, ty, {
-          size: fontsize,
-          color: COLORS.dark,
-          align: "center",
-        });
+        fillText(ctx, line, cx, ty, { size: fontsize, color: COLORS.dark, align: "center" });
         ty += lineH;
       }
     }
@@ -486,7 +512,10 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
       y: r.pspl_db,
       text: `${safeName(r.point_name || "Ponto")}\n${r.pspl_db.toFixed(1).replace(".", ",")}`,
     }));
-    annotatePoints(ax, items, 23);
+    annotatePoints(ax, items, 23, {
+      points: filtered.map((r) => ({ x: r.gps_distance_m, y: r.pspl_db })),
+      hLines: [limit],
+    });
 
     drawLegend(
       ctx,
@@ -579,7 +608,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     let axBottom;
     if (shouldBreakY) {
       const gap = 12;
-      const topRatio = 1.0 / (1.0 + 1.25);
+      const topRatio = 0.32; // o painel da curva ABNT ocupa menos altura; o PPV recebe a maior parte
       const topH = outerH * topRatio - gap / 2;
       const bottomH = outerH * (1 - topRatio) - gap / 2;
       const yFocusMax = Math.max(focusYMax, maxPpv * 1.35, yTickStep * 5);
@@ -618,7 +647,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
         }
       }
       // Marca da quebra: dois traços diagonais na borda inferior do axTop.
-      const d = 12;
+      const d = 7;
       const y = axTop.box.y + axTop.box.h;
       ctx.save();
       ctx.strokeStyle = COLORS.dark;
@@ -633,7 +662,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     }
 
     // Grid + pontos de scatter no axBottom.
-    drawGrid(axBottom);
+    drawGrid(axBottom, shouldBreakY && yTickStep > 0 ? { yTicks: stepTicks(axBottom.yLim[0], axBottom.yLim[1], yTickStep) } : {});
     if (yTickStep > 0) {
       drawMinorGrid(axBottom, yTickStep);
     }
@@ -647,7 +676,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
         }
       }
       // A marca de quebra também no axBottom (topo).
-      const d = 12;
+      const d = 7;
       const y = axBottom.box.y;
       ctx.save();
       ctx.strokeStyle = COLORS.dark;
@@ -699,7 +728,18 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
       if (f == null || p == null) continue;
       items.push({ x: f, y: p, text: safeName(r.point_name || "Ponto") });
     }
-    annotatePoints(axBottom, items, 23);
+    const seriesPoints = [];
+    for (const a of axesDefs) {
+      for (const r of records) {
+        if (r[a.freqKey] != null && r[a.ppvKey] != null) {
+          seriesPoints.push({ x: r[a.freqKey], y: r[a.ppvKey] });
+        }
+      }
+    }
+    annotatePoints(axBottom, items, 23, {
+      points: seriesPoints,
+      polylines: shouldBreakY ? [] : [curvePts],
+    });
 
     // Labels dos eixos (só no axBottom).
     drawAxisLabels(ctx, axBottom.box, "Frequência (Hz)", "PPV (mm/s)");

@@ -118,6 +118,8 @@ Testado com os três CSVs de referência do projeto:
 - **Gráficos**: canvas 1430×763, mesma paleta e curva NBR com quebra de eixo Y
   quando aplicável. A proporção é derivada de `figure_width`/`figure_height`
   em `js/config.js`; a área dos eixos preserva a composição A4 da referência.
+  O painel inferior do PPV recebe a maior parte da altura (a curva ABNT fica num painel de ~32%), e os rótulos
+  dos pontos são escolhidos entre oito direções para não cobrir marcadores, linhas ou outros rótulos.
 
 Para editar limites, textos institucionais ou paleta, edite
 `js/config.js` — os módulos leem `window.SISMO_CONFIG` no momento do run.
