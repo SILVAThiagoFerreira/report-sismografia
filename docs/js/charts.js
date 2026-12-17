@@ -137,7 +137,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
     }
     for (const y of yTicks) {
       const py = ax.yToPx(y);
-      fillText(ctx, formatTickNumber(y), box.x - 10, py + 5, {
+      fillText(ctx, formatTickNumber(y), box.x - 10, py + 8, {
         size: 23,
         color: COLORS.dark,
         align: "right",
@@ -354,11 +354,12 @@ const DEFAULT_FIGURE_HEIGHT_IN = 4.8;
 
   // Score 0 = rótulo livre. Penaliza sobreposição, distância e saída da área do gráfico.
   const scoreLabel = (rect, placed, obstacles, box, distance) => {
-    let score = distance * 6;
-    for (const other of placed) score += 3 * rectOverlap(rect, other);
-    for (const other of obstacles.markers) score += 3 * rectOverlap(rect, other);
-    for (const other of obstacles.lines) score += 2 * rectOverlap(rect, other);
-    score += 6 * (
+    // Distância pesa mais que antes: o rótulo deve ficar colado ao seu próprio ponto.
+    let score = distance * 20;
+    for (const other of placed) score += 10 * rectOverlap(rect, other);
+    for (const other of obstacles.markers) score += 6 * rectOverlap(rect, other);
+    for (const other of obstacles.lines) score += 4 * rectOverlap(rect, other);
+    score += 20 * (
       Math.max(0, box.x - rect.x0) +
       Math.max(0, rect.x1 - (box.x + box.w)) +
       Math.max(0, box.y - rect.y0) +
