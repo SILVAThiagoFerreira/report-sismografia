@@ -533,10 +533,13 @@ a { color: inherit; }
   .results__body { grid-template-columns: 1fr; }
 }
 .page-footer__mark {
-  width: 1em;
-  height: 1em;
+  width: 1.1em;
+  height: 1.1em;
   flex: 0 0 auto;
-  fill: var(--accent);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
 @media (max-width: 780px) {
   .shell { width: min(100% - 32px, 1120px); }
