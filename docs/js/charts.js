@@ -269,22 +269,27 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     ctx.restore();
   };
 
-  // ------- anotações de pontos: posição livre com linha-guia -------
+  // ------- anotações de pontos: posição livre com seta até o ponto -------
 
   // Raio visual dos marcadores (ver drawScatter) e áreas que o texto não pode cobrir.
   const MARKER_RADIUS_PX = 10;
   const MARKER_CLEARANCE_PX = 14;
   const LINE_CLEARANCE_PX = 5;
-  // Rótulo a até esta distância do ponto fica encostado nele, sem linha-guia.
-  const ADJACENT_PX = 16;
+  // Comprimento mínimo da seta, medido a partir da borda do marcador.
+  const ARROW_MIN_LENGTH_PX = 30;
+  // Cabeça da seta: comprimento e meia-largura.
+  const ARROW_HEAD_PX = 11;
+  const ARROW_HEAD_HALF_PX = 5;
+  // Custo de rótulo sem seta: só vence se nenhuma posição com seta couber.
+  const NO_ARROW_COST = 400;
   // Passo da busca de posições livres dentro da área do gráfico.
   const GRID_STEP_PX = 8;
   // Quantos candidatos mais baratos recebem a verificação completa de linha-guia.
   const REFINE_TOP_K = 80;
   const SAMPLE_STEP_PX = 3;
-  const LEADER_WIDTH_PX = 2;
+  const LEADER_WIDTH_PX = 2.5;
   const LEADER_COST_PER_PX = 2;
-  const RING_DISTANCE_PX = 12;
+  const RING_DISTANCE_PX = 42;
   // Oito posições encostadas ao ponto, nesta ordem de preferência.
   const RING_DIRECTIONS = [
     [0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1],
@@ -377,12 +382,12 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     return { x0, y0, x1: x0 + w, y1: y0 + h };
   };
 
-  // Linha-guia do ponto até o lado mais próximo do rótulo; null quando o rótulo já está encostado.
+  // Seta do ponto até o lado mais próximo do rótulo; null quando o rótulo está perto demais para uma seta.
   const leaderFor = (cx, cy, rect) => {
     const nx = Math.min(Math.max(cx, rect.x0), rect.x1);
     const ny = Math.min(Math.max(cy, rect.y0), rect.y1);
     const dist = Math.hypot(nx - cx, ny - cy);
-    if (dist <= ADJACENT_PX) return null;
+    if (dist - MARKER_RADIUS_PX < ARROW_MIN_LENGTH_PX) return null;
     const ux = (nx - cx) / dist;
     const uy = (ny - cy) / dist;
     return {
@@ -405,6 +410,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     for (const l of obstacles.lines) cost += 20 * rectOverlap(rect, l);
     cost += 200 * outsideDistance(rect, box);
     if (leader) cost += LEADER_COST_PER_PX * leader.length;
+    else cost += NO_ARROW_COST;
     return cost;
   };
 
@@ -432,6 +438,32 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       if (other.leader && segmentsCross(leader.from, leader.to, other.leader.from, other.leader.to)) cost += 300;
     }
     return cost;
+  };
+
+  // Seta da cauda (rótulo) até a ponta (borda do marcador), com cabeça preenchida.
+  const drawArrow = (ctx, tail, tip) => {
+    const dx = tip.x - tail.x;
+    const dy = tip.y - tail.y;
+    const len = Math.hypot(dx, dy);
+    const ux = dx / len;
+    const uy = dy / len;
+    const baseX = tip.x - ux * ARROW_HEAD_PX;
+    const baseY = tip.y - uy * ARROW_HEAD_PX;
+    ctx.save();
+    ctx.strokeStyle = COLORS.gray;
+    ctx.fillStyle = COLORS.gray;
+    ctx.lineWidth = LEADER_WIDTH_PX;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(baseX, baseY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(baseX - uy * ARROW_HEAD_HALF_PX, baseY + ux * ARROW_HEAD_HALF_PX);
+    ctx.lineTo(baseX + uy * ARROW_HEAD_HALF_PX, baseY - ux * ARROW_HEAD_HALF_PX);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   };
 
   const annotatePoints = (ax, items, fontsize, spec = {}) => {
@@ -473,16 +505,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       }
       placed.push({ rect: best.rect, leader: best.leader });
 
-      if (best.leader) {
-        ctx.save();
-        ctx.strokeStyle = COLORS.gray;
-        ctx.lineWidth = LEADER_WIDTH_PX;
-        ctx.beginPath();
-        ctx.moveTo(best.leader.from.x, best.leader.from.y);
-        ctx.lineTo(best.leader.to.x, best.leader.to.y);
-        ctx.stroke();
-        ctx.restore();
-      }
+      if (best.leader) drawArrow(ctx, best.leader.to, best.leader.from);
 
       const labelCx = (best.rect.x0 + best.rect.x1) / 2;
       let ty = best.rect.y0 + fontsize * 0.95 + 2;
