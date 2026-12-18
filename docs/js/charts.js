@@ -278,8 +278,8 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
   // Comprimento mínimo da seta, medido a partir da borda do marcador.
   const ARROW_MIN_LENGTH_PX = 30;
   // Cabeça da seta: comprimento e meia-largura.
-  const ARROW_HEAD_PX = 11;
-  const ARROW_HEAD_HALF_PX = 5;
+  const ARROW_HEAD_PX = 13;
+  const ARROW_HEAD_HALF_PX = 6;
   // Custo de rótulo sem seta: só vence se nenhuma posição com seta couber.
   const NO_ARROW_COST = 400;
   // Passo da busca de posições livres dentro da área do gráfico.
@@ -287,7 +287,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
   // Quantos candidatos mais baratos recebem a verificação completa de linha-guia.
   const REFINE_TOP_K = 80;
   const SAMPLE_STEP_PX = 3;
-  const LEADER_WIDTH_PX = 2.5;
+  const LEADER_WIDTH_PX = 3;
   const LEADER_COST_PER_PX = 2;
   const RING_DISTANCE_PX = 42;
   // Oito posições encostadas ao ponto, nesta ordem de preferência.
@@ -450,8 +450,8 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const baseX = tip.x - ux * ARROW_HEAD_PX;
     const baseY = tip.y - uy * ARROW_HEAD_PX;
     ctx.save();
-    ctx.strokeStyle = COLORS.gray;
-    ctx.fillStyle = COLORS.gray;
+    ctx.strokeStyle = COLORS.dark;
+    ctx.fillStyle = COLORS.dark;
     ctx.lineWidth = LEADER_WIDTH_PX;
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
