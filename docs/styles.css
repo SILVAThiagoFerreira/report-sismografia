@@ -580,3 +580,57 @@ a { color: inherit; }
 .enaex-band__site{justify-self:end;white-space:nowrap;font:500 11px/1.4 Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#c4c7cb}
 @media (max-width:640px){.enaex-band{grid-template-columns:auto 1fr;padding:0 16px}.enaex-band__brand img{width:64px}.enaex-band__title{justify-self:end;font-size:14px}.enaex-band__site{display:none}}
 @media print{.enaex-band{display:none!important}}
+
+/* Visualizador da prévia com zoom */
+.preview { cursor: zoom-in; }
+.viewer {
+  width: min(1100px, 96vw);
+  height: 94vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer::backdrop { background: rgba(20, 24, 28, 0.7); }
+.viewer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.viewer__bar button {
+  min-width: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.viewer__bar button:hover { border-color: var(--accent); }
+.viewer__stage {
+  flex: 1;
+  display: flex;
+  overflow: auto;
+  padding: 12px;
+  background: var(--surface-quiet);
+  cursor: grab;
+  touch-action: none;
+}
+.viewer__stage:active { cursor: grabbing; }
+.viewer__stage img {
+  flex: 0 0 auto;
+  margin: auto;
+  max-width: none;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+  transition: none !important;
+}

@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=visual7" />
+    <link rel="stylesheet" href="styles.css?v=viewer-2" />
 
     <!-- Dependências fixadas; os dados escolhidos permanecem no navegador. -->
     <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
@@ -29,6 +29,7 @@
     <script src="js/charts.js?v=ppv-arrows-4" defer></script>
     <script src="js/report.js?v=campaign-title-2" defer></script>
     <script src="js/app.js?v=layout2" defer></script>
+    <script src="js/viewer.js?v=1" defer></script>
   </head>
   <body>
     <header class="enaex-band"><a class="enaex-band__brand" href="./" aria-label="Enaex Brasil, início"><img src="assets/enaex-white.png" alt="Enaex Brasil" /></a><p class="enaex-band__title">Report Sismográfico</p><span class="enaex-band__site">US Vale Verde</span></header>
@@ -103,6 +104,16 @@
         </div>
 
         <div class="results__body">
+          <dialog id="viewer" class="viewer" aria-label="Visualização do relatório">
+            <div class="viewer__bar">
+              <button type="button" id="viewer-out" aria-label="Diminuir zoom">−</button>
+              <button type="button" id="viewer-level" title="Ajustar à tela">100%</button>
+              <button type="button" id="viewer-in" aria-label="Aumentar zoom">+</button>
+              <button type="button" id="viewer-window">Abrir em janela</button>
+              <button type="button" id="viewer-close">Fechar</button>
+            </div>
+            <div id="viewer-stage" class="viewer__stage"><img id="viewer-img" alt="Relatório onepage ampliado" /></div>
+          </dialog>
           <a id="preview-link" class="preview" target="_blank" rel="noopener" aria-label="Abrir relatório em tamanho real">
             <img id="preview-img" alt="Pré-visualização do relatório onepage" />
           </a>
