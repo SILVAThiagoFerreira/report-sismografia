@@ -126,7 +126,7 @@
     const client = summary.client || config.project?.client_default || "US MINERAÇÃO VALE-VERDE";
     const eventDate = fmtDateIso(summary.event_date);
     drawText(page, title, margin, PAGE_H - 112, 20, COLORS.red, true, fonts, pdflib);
-    drawText(page, `Campanha de ${eventDate} · ${client} · ${records.length} ponto(s) monitorado(s)`, margin, PAGE_H - 130, 9.5, COLORS.muted, false, fonts, pdflib);
+    drawText(page, `CAMPANHA DE ${eventDate} - ${client}`, margin, PAGE_H - 130, 9.5, COLORS.muted, false, fonts, pdflib);
   };
 
   const drawScope = (page, x, y, w, h, config, records, summary, fonts, pdflib) => {
