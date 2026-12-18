@@ -318,40 +318,41 @@
     const baseY = footerH / 2 - 2;
     // Ícone de DNA vermelho do tamanho da fonte, logo depois do texto e alinhado à direita.
     const iconGap = 3;
-    const iconW = fontSize * 0.7;
+    const iconW = fontSize * 0.8;
     const iconX = PAGE_W - side - iconW;
     const textX = iconX - iconGap - textWidth;
     drawText(page, footerText, textX, baseY, fontSize, COLORS.muted, false, fonts, pdflib);
-    drawDnaIcon(page, iconX, baseY - 0.8, iconW, fontSize + 1.6, COLORS.red, pdflib);
+    drawDnaIcon(page, iconX, baseY - 1, iconW, fontSize + 2, COLORS.red, pdflib);
   };
 
-  // Hélice dupla desenhada com linhas finas: duas fitas senoidais e travessas.
+  // Hélice dupla vertical: 1,5 volta por fita, fitas defasadas e três travessas de ponta a ponta.
   const drawDnaIcon = (page, x, y, w, h, color, pdflib) => {
+    const steps = 60;
     const turns = 1.5;
-    const steps = 24;
-    const amp = h / 2;
-    const midY = y + h / 2;
-    const yAt = (t, phase) => midY + amp * Math.sin(t * turns * 2 * Math.PI + phase);
-    const xAt = (t) => x + t * w;
+    const cx = x + w / 2;
+    const amp = (w / 2) * 0.92;
+    const strandX = (t, phase) => cx + amp * Math.sin(2 * Math.PI * turns * t + phase);
+    const strandY = (t) => y + t * h;
+    const strokeColor = rgbColor(color, pdflib);
     for (const phase of [0, Math.PI]) {
       for (let i = 0; i < steps; i++) {
         const t0 = i / steps;
         const t1 = (i + 1) / steps;
         page.drawLine({
-          start: { x: xAt(t0), y: yAt(t0, phase) },
-          end: { x: xAt(t1), y: yAt(t1, phase) },
-          color: rgbColor(color, pdflib),
-          thickness: 0.9,
+          start: { x: strandX(t0, phase), y: strandY(t0) },
+          end: { x: strandX(t1, phase), y: strandY(t1) },
+          color: strokeColor,
+          thickness: 0.75,
         });
       }
     }
-    for (let k = 0; k <= 4; k++) {
-      const t = k / 4;
+    // Travessas nos pontos em que as fitas estão nos extremos opostos.
+    for (const t of [1 / 6, 1 / 2, 5 / 6]) {
       page.drawLine({
-        start: { x: xAt(t), y: yAt(t, 0) },
-        end: { x: xAt(t), y: yAt(t, Math.PI) },
-        color: rgbColor(color, pdflib),
-        thickness: 0.5,
+        start: { x: strandX(t, 0), y: strandY(t) },
+        end: { x: strandX(t, Math.PI), y: strandY(t) },
+        color: strokeColor,
+        thickness: 0.6,
       });
     }
   };
