@@ -311,10 +311,49 @@
     // Régua fina escura no topo do rodapé; texto pequeno, cinza, em caixa alta, à direita.
     drawHairline(page, side, PAGE_W - side, footerH, 0.6, COLORS.dark, pdflib);
     const base = config.project?.base_normativa || "ABNT NBR 9653:2018";
-    const footerBadge = config.project?.footer_badge || "DNA  •  ENAEX";
-    const footerText = sanitizeForWinAnsi(`BASE NORMATIVA: ${base.toUpperCase()}   ·   ${footerBadge}`);
-    const textWidth = fonts.regular.widthOfTextAtSize(footerText, 6.5);
-    drawText(page, footerText, PAGE_W - side - textWidth, footerH / 2 - 2, 6.5, COLORS.muted, false, fonts, pdflib);
+    const footerBadge = config.project?.footer_badge || "DNA - ENAEX";
+    const footerText = sanitizeForWinAnsi(`BASE NORMATIVA: ${base.toUpperCase()}   -   ${footerBadge}`);
+    const fontSize = 6.5;
+    const textWidth = fonts.regular.widthOfTextAtSize(footerText, fontSize);
+    const baseY = footerH / 2 - 2;
+    // Ícone de DNA vermelho do tamanho da fonte, logo depois do texto e alinhado à direita.
+    const iconGap = 3;
+    const iconW = fontSize * 0.7;
+    const iconX = PAGE_W - side - iconW;
+    const textX = iconX - iconGap - textWidth;
+    drawText(page, footerText, textX, baseY, fontSize, COLORS.muted, false, fonts, pdflib);
+    drawDnaIcon(page, iconX, baseY - 0.8, iconW, fontSize + 1.6, COLORS.red, pdflib);
+  };
+
+  // Hélice dupla desenhada com linhas finas: duas fitas senoidais e travessas.
+  const drawDnaIcon = (page, x, y, w, h, color, pdflib) => {
+    const turns = 1.5;
+    const steps = 24;
+    const amp = h / 2;
+    const midY = y + h / 2;
+    const yAt = (t, phase) => midY + amp * Math.sin(t * turns * 2 * Math.PI + phase);
+    const xAt = (t) => x + t * w;
+    for (const phase of [0, Math.PI]) {
+      for (let i = 0; i < steps; i++) {
+        const t0 = i / steps;
+        const t1 = (i + 1) / steps;
+        page.drawLine({
+          start: { x: xAt(t0), y: yAt(t0, phase) },
+          end: { x: xAt(t1), y: yAt(t1, phase) },
+          color: rgbColor(color, pdflib),
+          thickness: 0.9,
+        });
+      }
+    }
+    for (let k = 0; k <= 4; k++) {
+      const t = k / 4;
+      page.drawLine({
+        start: { x: xAt(t), y: yAt(t, 0) },
+        end: { x: xAt(t), y: yAt(t, Math.PI) },
+        color: rgbColor(color, pdflib),
+        thickness: 0.5,
+      });
+    }
   };
 
   const firstPageLayout = (config = {}) => {

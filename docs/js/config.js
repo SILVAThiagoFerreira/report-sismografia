@@ -4,7 +4,7 @@ window.SISMO_CONFIG = {
     title: "MONITORAMENTO SISMOGRÁFICO",
     client_default: "US MINERAÇÃO VALE-VERDE",
     base_normativa: "ABNT NBR 9653:2018",
-    footer_badge: "DNA  •  ENAEX",
+    footer_badge: "DNA - ENAEX",
     client_override: "US MINERAÇÃO VALE-VERDE",
   },
   output: {
