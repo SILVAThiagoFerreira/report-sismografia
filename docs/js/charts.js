@@ -402,19 +402,21 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     return side(c, d, a) * side(c, d, b) < 0 && side(a, b, c) * side(a, b, d) < 0;
   };
 
-  // Custo de base: sobreposição com rótulos, marcadores e linhas, saída do gráfico e comprimento da guia.
-  const baseCost = (rect, leader, placed, obstacles, box) => {
+  // Custo de base: sobreposição com rótulos, marcadores e linhas, saída do gráfico e comprimento das setas.
+  const baseCost = (rect, leaders, placed, obstacles, box) => {
     let cost = 0;
     for (const other of placed) cost += 50 * rectOverlap(rect, other.rect);
     for (const m of obstacles.markers) cost += 30 * rectOverlap(rect, m);
     for (const l of obstacles.lines) cost += 20 * rectOverlap(rect, l);
     cost += 200 * outsideDistance(rect, box);
-    if (leader) cost += LEADER_COST_PER_PX * leader.length;
-    else cost += NO_ARROW_COST;
+    for (const leader of leaders) {
+      if (leader) cost += LEADER_COST_PER_PX * leader.length;
+      else cost += NO_ARROW_COST;
+    }
     return cost;
   };
 
-  // Custo da linha-guia: atravessar marcadores, linhas, rótulos ou outra guia é ruim.
+  // Custo de uma seta: atravessar marcadores, linhas, rótulos ou outra seta é ruim.
   const leaderCost = (leader, own, placed, obstacles) => {
     if (!leader) return 0;
     let cost = 0;
@@ -435,7 +437,9 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       for (const other of placed) if (pointInRect(p, other.rect)) cost += 40;
     }
     for (const other of placed) {
-      if (other.leader && segmentsCross(leader.from, leader.to, other.leader.from, other.leader.to)) cost += 300;
+      for (const ol of other.leaders) {
+        if (ol && segmentsCross(leader.from, leader.to, ol.from, ol.to)) cost += 300;
+      }
     }
     return cost;
   };
@@ -466,6 +470,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     ctx.restore();
   };
 
+  // Cada item tem um rótulo e uma seta para cada alvo (item.targets); sem alvos, o próprio ponto.
   const annotatePoints = (ax, items, fontsize, spec = {}) => {
     const { ctx, box } = ax;
     const obstacles = buildObstacles(ax, spec);
@@ -477,7 +482,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       const { w, h, lineH } = measureLabel(ctx, lines, fontsize);
       const cx = ax.xToPx(x);
       const cy = ax.yToPx(y);
-      const own = { cx, cy };
+      const targets = (item.targets || [{ x, y }]).map((t) => ({ cx: ax.xToPx(t.x), cy: ax.yToPx(t.y) }));
 
       // Candidatos: as oito posições encostadas (preferidas) e a grade livre da área do gráfico.
       const candidates = [];
@@ -492,20 +497,31 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         }
       }
       for (const c of candidates) {
-        c.leader = leaderFor(cx, cy, c.rect);
-        c.base = baseCost(c.rect, c.leader, placed, obstacles, box) + c.rankPenalty;
+        c.leaders = targets.map((t) => leaderFor(t.cx, t.cy, c.rect));
+        c.base = baseCost(c.rect, c.leaders, placed, obstacles, box) + c.rankPenalty;
       }
       candidates.sort((a, b) => a.base - b.base);
 
       let best = null;
       for (const c of candidates.slice(0, REFINE_TOP_K)) {
-        const total = c.base + leaderCost(c.leader, own, placed, obstacles);
+        let total = c.base;
+        targets.forEach((t, i) => {
+          total += leaderCost(c.leaders[i], t, placed, obstacles);
+          // Setas do mesmo rótulo também não podem se cruzar.
+          for (let j = 0; j < i; j++) {
+            const a = c.leaders[i];
+            const b = c.leaders[j];
+            if (a && b && segmentsCross(a.from, a.to, b.from, b.to)) total += 300;
+          }
+        });
         if (best === null || total < best.total) best = { ...c, total };
         if (total === 0) break;
       }
-      placed.push({ rect: best.rect, leader: best.leader });
+      placed.push({ rect: best.rect, leaders: best.leaders });
 
-      if (best.leader) drawArrow(ctx, best.leader.to, best.leader.from);
+      for (const leader of best.leaders) {
+        if (leader) drawArrow(ctx, leader.to, leader.from);
+      }
 
       const labelCx = (best.rect.x0 + best.rect.x1) / 2;
       let ty = best.rect.y0 + fontsize * 0.95 + 2;
@@ -834,7 +850,10 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       const f = ev.ppv_max_freq_hz;
       const p = ev.ppv_max_mm_s;
       if (f == null || p == null) continue;
-      items.push({ x: f, y: p, text: safeName(r.point_name || "Ponto") });
+      const targets = axesDefs
+        .filter((a) => r[a.freqKey] != null && r[a.ppvKey] != null)
+        .map((a) => ({ x: r[a.freqKey], y: r[a.ppvKey] }));
+      items.push({ x: f, y: p, text: safeName(r.point_name || "Ponto"), targets });
     }
     const seriesPoints = [];
     for (const a of axesDefs) {
