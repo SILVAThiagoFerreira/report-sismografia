@@ -27,15 +27,9 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         [figureWidthIn, figureHeightIn, webFigureWidthIn, dpi].some((value) => value <= 0)) {
       throw new Error("Configuração inválida: dimensões do gráfico devem ser positivas.");
     }
-    // web_figure_aspect (largura/altura) casa o raster com o slot do PDF sem alterar
-    // figure_width/figure_height, usados pelo Python.
-    const aspect = Number(chartCfg.web_figure_aspect ?? figureWidthIn / figureHeightIn);
-    if (!Number.isFinite(aspect) || aspect <= 0) {
-      throw new Error("Configuração inválida: web_figure_aspect deve ser positivo.");
-    }
     return {
       width: Math.round(webFigureWidthIn * dpi),
-      height: Math.round((webFigureWidthIn * dpi) / aspect),
+      height: Math.round(webFigureWidthIn * (figureHeightIn / figureWidthIn) * dpi),
     };
   };
 
@@ -48,31 +42,14 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     },
   });
 
-  // Margens dos "axes" em px do canvas. No PDF, 1pt = ~5,45px: nada abaixo de 44px (~8pt).
-  const AX_MARGIN = { left: 184, right: 40, top: 24, bottom: 284 };
-  const TICK_PX = 44;
-  const AXIS_LABEL_PX = 46;
-  const POINT_LABEL_PX = 46;
-  const LEGEND_PX = 44;
-  const NOTE_PX = 44;
-  // A partir de 4 pontos, setas e nomes se cruzam: os gráficos usam o número do ponto
-  // (o mesmo exibido nos blocos de Pontos Monitorados).
-  const NUMBERING_MIN_POINTS = 4;
-  // Nomes longos também não cabem ao lado dos marcadores.
-  const NUMBERING_NAME_CHARS = 26;
-  const usesNumbering = (records) =>
-    records.length >= NUMBERING_MIN_POINTS ||
-    records.some((r) => safeName(r.point_name || "Ponto").length > NUMBERING_NAME_CHARS);
-  // Largura máxima do nome de um ponto, em fração da área do gráfico.
-  const LABEL_MAX_WIDTH_RATIO = 0.42;
-  const HAIRLINE = "#E4E5E7";
-
-  const plotArea = (w, h) => ({
-    x: AX_MARGIN.left,
-    y: AX_MARGIN.top,
-    w: w - AX_MARGIN.left - AX_MARGIN.right,
-    h: h - AX_MARGIN.top - AX_MARGIN.bottom,
-  });
+  // Layout dos "axes" dentro da figura (fração da figura). Compactamos as margens
+  // porque a área útil ficou menor.
+  const AX_MARGIN = {
+    left: 0.09,
+    right: 0.965, // legenda fica abaixo do gráfico
+    top: 0.975,
+    bottom: 0.15,
+  };
 
   // ------- helpers gerais -------
 
@@ -81,8 +58,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     // Python str.title() capitaliza cada palavra; imitamos com regex de word-boundary Unicode.
     s = s
       .toLocaleLowerCase("pt-BR")
-      .replace(/([\p{L}\p{N}]+)/gu, (w, _m, at) =>
-        at > 0 && /^(de|da|do|das|dos|e)$/.test(w) ? w : w[0].toLocaleUpperCase("pt-BR") + w.slice(1));
+      .replace(/([\p{L}\p{N}]+)/gu, (w) => w[0].toLocaleUpperCase("pt-BR") + w.slice(1));
     return s;
   };
 
@@ -138,32 +114,32 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
 
   const drawGrid = (ax, opts = {}) => {
     const { ctx, box, xLim, yLim } = ax;
-    const xTicks = opts.xTicks || niceTicks(xLim[0], xLim[1], opts.xTickTarget || 8);
+    const xTicks = opts.xTicks || niceTicks(xLim[0], xLim[1], 8);
     const yTicks = opts.yTicks || niceTicks(yLim[0], yLim[1], 8);
 
-    // Sem moldura: fios horizontais muito claros e linha de base fina.
-    const hLine = (py, color, width) => {
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(box.x, py);
-      ctx.lineTo(box.x + box.w, py);
-      ctx.stroke();
-      ctx.restore();
-    };
-    for (const y of yTicks) hLine(ax.yToPx(y), HAIRLINE, 2);
-    if (!opts.noBaseline) hLine(box.y + box.h, COLORS.gray, 2.5);
+    // Sem grade e sem moldura: apenas uma linha de base fina.
+    ctx.save();
+    ctx.strokeStyle = COLORS.gray;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(box.x, box.y + box.h);
+    ctx.lineTo(box.x + box.w, box.y + box.h);
+    ctx.stroke();
+    ctx.restore();
 
     for (const x of (opts.hideXLabels ? [] : xTicks)) {
-      fillText(ctx, formatTickNumber(x), ax.xToPx(x), box.y + box.h + 56, {
-        size: TICK_PX,
+      const px = ax.xToPx(x);
+      fillText(ctx, formatTickNumber(x), px, box.y + box.h + 22, {
+        size: 23,
+        color: COLORS.dark,
         align: "center",
       });
     }
     for (const y of yTicks) {
-      fillText(ctx, formatTickNumber(y), box.x - 18, ax.yToPx(y) + TICK_PX * 0.35, {
-        size: TICK_PX,
+      const py = ax.yToPx(y);
+      fillText(ctx, formatTickNumber(y), box.x - 10, py + 8, {
+        size: 23,
+        color: COLORS.dark,
         align: "right",
       });
     }
@@ -203,12 +179,14 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
   };
 
   const drawAxisLabels = (ctx, box, xLabel, yLabel) => {
-    fillText(ctx, xLabel, box.x + box.w / 2, box.y + box.h + 120, {
-      size: AXIS_LABEL_PX,
+    fillText(ctx, xLabel, box.x + box.w / 2, box.y + box.h + 60, {
+      size: 27,
+      color: COLORS.dark,
       align: "center",
     });
-    fillText(ctx, yLabel, 48, box.y + box.h / 2, {
-      size: AXIS_LABEL_PX,
+    fillText(ctx, yLabel, box.x - 55, box.y + box.h / 2, {
+      size: 27,
+      color: COLORS.dark,
       align: "center",
       rotate: -Math.PI / 2,
     });
@@ -220,7 +198,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
-    const r = Math.sqrt(size) * 2.3;
+    const r = Math.sqrt(size) * 1.6;
     for (let i = 0; i < xs.length; i++) {
       const px = ax.xToPx(xs[i]);
       const py = ax.yToPx(ys[i]);
@@ -251,18 +229,15 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const py = ax.yToPx(y);
     ctx.save();
     ctx.strokeStyle = COLORS.dark;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.moveTo(box.x, py);
     ctx.lineTo(box.x + box.w, py);
     ctx.stroke();
     ctx.restore();
-    if (label) {
-      fillText(ctx, label, box.x + box.w - 4, py - 16, { size: NOTE_PX, align: "right" });
-    }
   };
 
-  const drawCurve = (ax, pts, color, lineWidth = 6) => {
+  const drawCurve = (ax, pts, color, lineWidth = 3.5) => {
     const { ctx } = ax;
     ctx.save();
     ctx.strokeStyle = color;
@@ -284,8 +259,8 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const { ctx } = ax;
     ctx.save();
     ctx.strokeStyle = COLORS.guide;
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([10, 10]);
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 6]);
     ctx.globalAlpha = 1;
     ctx.beginPath();
     ctx.moveTo(ax.xToPx(x0), ax.yToPx(y0));
@@ -297,24 +272,24 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
   // ------- anotações de pontos: posição livre com seta até o ponto -------
 
   // Raio visual dos marcadores (ver drawScatter) e áreas que o texto não pode cobrir.
-  const MARKER_RADIUS_PX = 18;
-  const MARKER_CLEARANCE_PX = 24;
-  const LINE_CLEARANCE_PX = 9;
+  const MARKER_RADIUS_PX = 10;
+  const MARKER_CLEARANCE_PX = 14;
+  const LINE_CLEARANCE_PX = 5;
   // Comprimento mínimo da seta, medido a partir da borda do marcador.
-  const ARROW_MIN_LENGTH_PX = 38;
+  const ARROW_MIN_LENGTH_PX = 30;
   // Cabeça da seta: comprimento e meia-largura.
-  const ARROW_HEAD_PX = 22;
-  const ARROW_HEAD_HALF_PX = 10;
+  const ARROW_HEAD_PX = 13;
+  const ARROW_HEAD_HALF_PX = 6;
   // Custo de rótulo sem seta: só vence se nenhuma posição com seta couber.
   const NO_ARROW_COST = 400;
   // Passo da busca de posições livres dentro da área do gráfico.
-  const GRID_STEP_PX = 12;
+  const GRID_STEP_PX = 8;
   // Quantos candidatos mais baratos recebem a verificação completa de linha-guia.
-  const REFINE_TOP_K = 600;
+  const REFINE_TOP_K = 80;
   const SAMPLE_STEP_PX = 3;
-  const LEADER_WIDTH_PX = 3.5;
+  const LEADER_WIDTH_PX = 3;
   const LEADER_COST_PER_PX = 2;
-  const RING_DISTANCE_PX = 64;
+  const RING_DISTANCE_PX = 42;
   // Oito posições encostadas ao ponto, nesta ordem de preferência.
   const RING_DIRECTIONS = [
     [0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1],
@@ -371,7 +346,6 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       };
     });
     const lines = [];
-    lines.push(...(spec.rects || []));
     for (const y of spec.hLines || []) {
       const py = ax.yToPx(y);
       lines.push({ x0: ax.box.x, y0: py - LINE_CLEARANCE_PX, x1: ax.box.x + ax.box.w, y1: py + LINE_CLEARANCE_PX });
@@ -428,15 +402,6 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     return side(c, d, a) * side(c, d, b) < 0 && side(a, b, c) * side(a, b, d) < 0;
   };
 
-  const segmentHitsRect = (from, to, rect) => {
-    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / SAMPLE_STEP_PX));
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      if (pointInRect({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, rect)) return true;
-    }
-    return false;
-  };
-
   // Custo de base: sobreposição com rótulos, marcadores e linhas, saída do gráfico e comprimento das setas.
   const baseCost = (rect, leaders, placed, obstacles, box) => {
     let cost = 0;
@@ -444,12 +409,6 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     for (const m of obstacles.markers) cost += 30 * rectOverlap(rect, m);
     for (const l of obstacles.lines) cost += 20 * rectOverlap(rect, l);
     cost += 200 * outsideDistance(rect, box);
-    // O rótulo também não pode cair sobre setas já desenhadas.
-    for (const other of placed) {
-      for (const drawnLeader of other.leaders) {
-        if (drawnLeader && segmentHitsRect(drawnLeader.from, drawnLeader.to, rect)) cost += 2000;
-      }
-    }
     for (const leader of leaders) {
       if (leader) cost += LEADER_COST_PER_PX * leader.length;
       else cost += NO_ARROW_COST;
@@ -475,7 +434,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         if (pointInRect(p, m)) cost += 40;
       }
       for (const l of obstacles.lines) if (pointInRect(p, l)) cost += 15;
-      for (const other of placed) if (pointInRect(p, other.rect)) cost += 400;
+      for (const other of placed) if (pointInRect(p, other.rect)) cost += 40;
     }
     for (const other of placed) {
       for (const ol of other.leaders) {
@@ -511,78 +470,6 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     ctx.restore();
   };
 
-  // Quebra o nome em linhas que cabem em maxWidth; palavra maior que a largura é partida.
-  const wrapLabel = (ctx, text, size, maxWidth) => {
-    const fits = (s) => measureText(ctx, s, size).w <= maxWidth;
-    const lines = [];
-    let line = "";
-    for (let word of String(text).split(/\s+/).filter(Boolean)) {
-      if (line && fits(`${line} ${word}`)) {
-        line = `${line} ${word}`;
-        continue;
-      }
-      if (line) lines.push(line);
-      while (word.length > 1 && !fits(word)) {
-        let n = word.length - 1;
-        while (n > 1 && !fits(word.slice(0, n))) n--;
-        lines.push(word.slice(0, n));
-        word = word.slice(n);
-      }
-      line = word;
-    }
-    if (line) lines.push(line);
-    return lines.join("\n");
-  };
-
-  // Números dos pontos encostados ao marcador, sem setas; pontos coincidentes dividem o rótulo.
-  const annotateNumbers = (ax, items, spec = {}) => {
-    const { ctx, box } = ax;
-    const obstacles = buildObstacles(ax, spec);
-    const groups = [];
-    for (const item of items) {
-      const cx = ax.xToPx(item.x);
-      const cy = ax.yToPx(item.y);
-      const group = groups.find((g) => Math.hypot(g.cx - cx, g.cy - cy) < MARKER_CLEARANCE_PX);
-      if (group) group.numbers.push(item.number);
-      else groups.push({ cx, cy, numbers: [item.number] });
-    }
-    const placed = [];
-    for (const { cx, cy, numbers } of groups) {
-      const text = numbers.sort((a, b) => a - b).join(", ");
-      const w = measureText(ctx, text, POINT_LABEL_PX, true).w + 8;
-      const h = POINT_LABEL_PX;
-      let best = null;
-      for (const radius of [48, 80, 116, 156]) {
-        for (let k = 0; k < 16; k++) {
-          const angle = -Math.PI / 2 + (k * Math.PI) / 8;
-          const px = cx + Math.cos(angle) * (radius + (w - h) / 2 * Math.abs(Math.cos(angle)));
-          const py = cy + Math.sin(angle) * radius;
-          const rect = { x0: px - w / 2, y0: py - h / 2, x1: px + w / 2, y1: py + h / 2 };
-          let cost = radius * 4 + k + 200 * outsideDistance(rect, box);
-          for (const other of placed) cost += 80 * rectOverlap(rect, other);
-          for (const m of obstacles.markers) cost += 30 * rectOverlap(rect, m);
-          for (const l of obstacles.lines) cost += 20 * rectOverlap(rect, l);
-          if (!best || cost < best.cost) best = { rect, cost, radius, px, py };
-        }
-      }
-      placed.push(best.rect);
-      if (best.radius > 48) {
-        const len = Math.hypot(best.px - cx, best.py - cy);
-        ctx.save();
-        ctx.strokeStyle = COLORS.gray;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(cx + ((best.px - cx) / len) * MARKER_RADIUS_PX, cy + ((best.py - cy) / len) * MARKER_RADIUS_PX);
-        ctx.lineTo(best.px - ((best.px - cx) / len) * 28, best.py - ((best.py - cy) / len) * 28);
-        ctx.stroke();
-        ctx.restore();
-      }
-      fillText(ctx, text, best.px, best.py + POINT_LABEL_PX * 0.35, {
-        size: POINT_LABEL_PX, color: COLORS.dark, align: "center", bold: true,
-      });
-    }
-  };
-
   // Cada item tem um rótulo e uma seta para cada alvo (item.targets); sem alvos, o próprio ponto.
   const annotatePoints = (ax, items, fontsize, spec = {}) => {
     const { ctx, box } = ax;
@@ -591,8 +478,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     for (const item of items) {
       const { x, y, text } = item;
       if (x == null || y == null || !text) continue;
-      const lines = String(text).split("\n")
-        .flatMap((part) => wrapLabel(ctx, part, fontsize, box.w * LABEL_MAX_WIDTH_RATIO).split("\n"));
+      const lines = String(text).split("\n");
       const { w, h, lineH } = measureLabel(ctx, lines, fontsize);
       const cx = ax.xToPx(x);
       const cy = ax.yToPx(y);
@@ -602,11 +488,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       const candidates = [];
       RING_DIRECTIONS.forEach(([dx, dy], rank) => {
         const norm = Math.hypot(dx, dy);
-        const ring = ringRect(cx, cy, w, h, dx / norm, dy / norm);
-        // Mantém o rótulo dentro da área do gráfico.
-        const x0 = Math.min(Math.max(ring.x0, box.x), box.x + box.w - w);
-        const y0 = Math.min(Math.max(ring.y0, box.y), box.y + box.h - h);
-        const rect = { x0, y0, x1: x0 + w, y1: y0 + h };
+        const rect = ringRect(cx, cy, w, h, dx / norm, dy / norm);
         candidates.push({ rect, rankPenalty: rank * 0.5 });
       });
       for (let gy = box.y; gy <= box.y + box.h - h + 1e-6; gy += GRID_STEP_PX) {
@@ -660,57 +542,51 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     ctx.closePath();
   };
 
-  // Legenda horizontal centralizada; quebra em duas linhas quando não cabe.
-  const drawLegend = (ctx, entries, centerX, y, maxWidth) => {
-    const size = LEGEND_PX;
-    const gap = 46;
-    const iconW = 46;
-    const pad = 14;
+  // Legenda horizontal centralizada abaixo do gráfico.
+  const drawLegend = (ctx, entries, centerX, y) => {
+    const size = 22;
+    const gap = 24;
+    const iconW = 30;
     ctx.save();
     ctx.font = `400 ${size}px "IBM Plex Sans", "Segoe UI", Arial, sans-serif`;
-    const widths = entries.map((e) => iconW + pad + ctx.measureText(e.label).width);
-    const rowWidth = (list) => list.reduce((acc, i) => acc + widths[i], 0) + gap * (list.length - 1);
-    const all = entries.map((_, i) => i);
-    const half = Math.ceil(all.length / 2);
-    const rows = rowWidth(all) <= maxWidth ? [all] : [all.slice(0, half), all.slice(half)];
-    rows.forEach((row, rowIndex) => {
-      const baseline = y + rowIndex * (size + 18);
-      let x = centerX - rowWidth(row) / 2;
-      for (const idx of row) {
-        const { label, color, marker, isLine } = entries[idx];
-        const cy = baseline - size * 0.34;
-        const cx = x + iconW / 2;
-        const r = 13;
-        ctx.fillStyle = color;
-        ctx.strokeStyle = color;
+    const widths = entries.map((e) => iconW + 8 + ctx.measureText(e.label).width);
+    const total = widths.reduce((acc, w) => acc + w, 0) + gap * (entries.length - 1);
+    let x = centerX - total / 2;
+    entries.forEach(({ label, color, marker, isLine }, idx) => {
+      const cy = y - size / 2 + 2;
+      const cx = x + iconW / 2;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      if (isLine) {
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        if (isLine) {
-          ctx.lineWidth = 6;
-          ctx.moveTo(x, cy);
-          ctx.lineTo(x + iconW, cy);
-          ctx.stroke();
-        } else {
-          if (marker === "s") {
-            ctx.rect(cx - r * 0.9, cy - r * 0.9, r * 1.8, r * 1.8);
-          } else if (marker === "D") {
-            ctx.moveTo(cx, cy - r);
-            ctx.lineTo(cx + r, cy);
-            ctx.lineTo(cx, cy + r);
-            ctx.lineTo(cx - r, cy);
-            ctx.closePath();
-          } else if (marker === "^") {
-            ctx.moveTo(cx, cy - r);
-            ctx.lineTo(cx + r, cy + r);
-            ctx.lineTo(cx - r, cy + r);
-            ctx.closePath();
-          } else {
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          }
-          ctx.fill();
-        }
-        fillText(ctx, label, x + iconW + pad, baseline, { size });
-        x += widths[idx] + gap;
+        ctx.moveTo(x, cy);
+        ctx.lineTo(x + iconW, cy);
+        ctx.stroke();
+      } else if (marker === "s") {
+        ctx.fillRect(cx - 5, cy - 5, 10, 10);
+      } else if (marker === "D") {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 6);
+        ctx.lineTo(cx + 6, cy);
+        ctx.lineTo(cx, cy + 6);
+        ctx.lineTo(cx - 6, cy);
+        ctx.closePath();
+        ctx.fill();
+      } else if (marker === "^") {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 6);
+        ctx.lineTo(cx + 6, cy + 6);
+        ctx.lineTo(cx - 6, cy + 6);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
       }
+      fillText(ctx, label, x + iconW + 8, y, { size, color: COLORS.dark });
+      x += widths[idx] + gap;
     });
     ctx.restore();
   };
@@ -739,12 +615,16 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const xMin = Number(chartCfg.pressure_x_min ?? 0);
     const yMin = Number(chartCfg.pressure_y_min ?? 0);
 
-    const box = plotArea(canvasW, canvasH);
+    const box = {
+      x: canvasW * AX_MARGIN.left,
+      y: canvasH * (1 - AX_MARGIN.top),
+      w: canvasW * (AX_MARGIN.right - AX_MARGIN.left),
+      h: canvasH * (AX_MARGIN.top - AX_MARGIN.bottom),
+    };
     const ax = new Axes(ctx, box, [xMin, xMax], [yMin, yMax]);
-    drawGrid(ax, { xTickTarget: 5 });
+    drawGrid(ax);
     drawAxisLabels(ctx, box, "Distância (m)", "Pressão Acústica (dB)");
-    const limitLabel = `${limit} dB`;
-    drawLimitLine(ax, limit, limitLabel);
+    drawLimitLine(ax, limit);
     drawScatter(ax, xs, ys, "o", COLORS.red, 40);
 
     // Anotações
@@ -756,24 +636,10 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       y: r.pspl_db,
       text: `${safeName(r.point_name || "Ponto")}\n${r.pspl_db.toFixed(1).replace(".", ",")}`,
     }));
-    const limitY = ax.yToPx(limit);
-    const pressureSpec = {
-      rects: [{
-        x0: box.x + box.w - measureText(ctx, limitLabel, NOTE_PX).w - 12,
-        y0: limitY - 16 - NOTE_PX,
-        x1: box.x + box.w,
-        y1: limitY,
-      }],
+    annotatePoints(ax, items, 23, {
       points: filtered.map((r) => ({ x: r.gps_distance_m, y: r.pspl_db })),
       hLines: [limit],
-    };
-    if (usesNumbering(records)) {
-      annotateNumbers(ax, filtered.map((r) => ({
-        x: r.gps_distance_m, y: r.pspl_db, number: records.indexOf(r) + 1,
-      })), pressureSpec);
-    } else {
-      annotatePoints(ax, items, POINT_LABEL_PX, pressureSpec);
-    }
+    });
 
     drawLegend(
       ctx,
@@ -782,8 +648,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         { label: "Pressão sonora (dB)", color: COLORS.red, marker: "o" },
       ],
       box.x + box.w / 2,
-      box.y + box.h + 188,
-      box.w
+      box.y + box.h + 100
     );
 
     return canvas;
@@ -856,12 +721,17 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const xMin = Number(chartCfg.vibration_x_min ?? 0);
     const yMinFocus = Number(chartCfg.vibration_y_min ?? 0);
 
-    const { x: outerLeft, y: outerTop, w: outerW, h: outerH } = plotArea(canvasW, canvasH);
+    const outerLeft = canvasW * AX_MARGIN.left;
+    const outerRight = canvasW * AX_MARGIN.right;
+    const outerTop = canvasH * (1 - AX_MARGIN.top);
+    const outerBottom = canvasH * (1 - AX_MARGIN.bottom);
+    const outerW = outerRight - outerLeft;
+    const outerH = outerBottom - outerTop;
 
     let axTop = null;
     let axBottom;
     if (shouldBreakY) {
-      const gap = 64; // separa os números dos dois painéis
+      const gap = 12;
       const topRatio = 0.32; // o painel da curva ABNT ocupa menos altura; o PPV recebe a maior parte
       const topH = outerH * topRatio - gap / 2;
       const bottomH = outerH * (1 - topRatio) - gap / 2;
@@ -870,7 +740,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         ctx,
         { x: outerLeft, y: outerTop, w: outerW, h: topH },
         [xMin, xMax],
-        [Math.max(0, curveYMin - 2), curveYMax + 13]
+        [Math.max(0, curveYMin - 2), curveYMax + 5]
       );
       axBottom = new Axes(
         ctx,
@@ -889,9 +759,8 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
 
     // Grid + curva NBR no top.
     if (axTop) {
-      drawGrid(axTop, { yTicks: niceTicks(axTop.yLim[0], axTop.yLim[1], 2), hideXLabels: true, noBaseline: true });
-      fillText(ctx, "Limite ABNT NBR 9653", axTop.box.x + axTop.box.w - 4, axTop.yToPx(curveYMax) - 16, { size: NOTE_PX, align: "right" });
-      drawCurve(axTop, curvePts, COLORS.dark, 6);
+      drawGrid(axTop, { yTicks: niceTicks(axTop.yLim[0], axTop.yLim[1], 4), hideXLabels: true });
+      drawCurve(axTop, curvePts, COLORS.dark, 3.5);
       // Guias vermelhas dos pontos internos da curva no top.
       for (const [x, y] of curvePts.slice(1, -1)) {
         if (x <= xMax && y >= axTop.yLim[0] && y <= axTop.yLim[1]) {
@@ -902,11 +771,11 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         }
       }
       // Marca da quebra: dois traços diagonais na borda inferior do axTop.
-      const d = 12;
+      const d = 7;
       const y = axTop.box.y + axTop.box.h;
       ctx.save();
       ctx.strokeStyle = COLORS.dark;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2;
       for (const cx of [axTop.box.x, axTop.box.x + axTop.box.w]) {
         ctx.beginPath();
         ctx.moveTo(cx - d, y - d);
@@ -931,11 +800,11 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         }
       }
       // A marca de quebra também no axBottom (topo).
-      const d = 12;
+      const d = 7;
       const y = axBottom.box.y;
       ctx.save();
       ctx.strokeStyle = COLORS.dark;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2;
       for (const cx of [axBottom.box.x, axBottom.box.x + axBottom.box.w]) {
         ctx.beginPath();
         ctx.moveTo(cx - d, y - d);
@@ -945,7 +814,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       ctx.restore();
     } else {
       // Sem quebra: desenha a curva NBR direto no axBottom.
-      drawCurve(axBottom, curvePts, COLORS.dark, 6);
+      drawCurve(axBottom, curvePts, COLORS.dark, 3.5);
       for (const [x, y] of curvePts.slice(1, -1)) {
         if (x <= xMax && y <= axBottom.yLim[1]) {
           drawGuideLine(axBottom, x, axBottom.yLim[0], x, y);
@@ -978,18 +847,13 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     const items = [];
     for (const r of sortedRecords) {
       const ev = r.evaluation || {};
+      const f = ev.ppv_max_freq_hz;
+      const p = ev.ppv_max_mm_s;
+      if (f == null || p == null) continue;
       const targets = axesDefs
         .filter((a) => r[a.freqKey] != null && r[a.ppvKey] != null)
         .map((a) => ({ x: r[a.freqKey], y: r[a.ppvKey] }));
-      let f = ev.ppv_max_freq_hz;
-      let p = ev.ppv_max_mm_s;
-      // Sem frequência no eixo do maior PPV: rotula o maior ponto que foi plotado.
-      if (f == null || p == null) {
-        const top = [...targets].sort((a, b) => b.y - a.y)[0];
-        if (!top) continue;
-        ({ x: f, y: p } = top);
-      }
-      items.push({ x: f, y: p, text: safeName(r.point_name || "Ponto"), targets, number: records.indexOf(r) + 1 });
+      items.push({ x: f, y: p, text: safeName(r.point_name || "Ponto"), targets });
     }
     const seriesPoints = [];
     for (const a of axesDefs) {
@@ -999,13 +863,10 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
         }
       }
     }
-    const vibrationSpec = {
+    annotatePoints(axBottom, items, 23, {
       points: seriesPoints,
       polylines: shouldBreakY ? [] : [curvePts],
-    };
-    if (usesNumbering(records)) annotateNumbers(axBottom, items, vibrationSpec);
-    // Posiciona primeiro os pontos mais altos, que têm mais área livre: menos setas cruzadas.
-    else annotatePoints(axBottom, [...items].sort((a, b) => b.y - a.y), POINT_LABEL_PX, vibrationSpec);
+    });
 
     // Labels dos eixos (só no axBottom).
     drawAxisLabels(ctx, axBottom.box, "Frequência (Hz)", "PPV (mm/s)");
@@ -1019,8 +880,7 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
       ctx,
       legendEntries,
       outerLeft + outerW / 2,
-      axBottom.box.y + axBottom.box.h + 188,
-      outerW
+      axBottom.box.y + axBottom.box.h + 100
     );
 
     return canvas;
@@ -1063,6 +923,5 @@ const DEFAULT_FIGURE_HEIGHT_IN = 5.5;
     CANVAS_W: DEFAULT_CANVAS.width,
     CANVAS_H: DEFAULT_CANVAS.height,
     canvasDimensions,
-    usesNumbering,
   };
 })();

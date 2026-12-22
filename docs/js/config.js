@@ -41,7 +41,6 @@ window.SISMO_CONFIG = {
     figure_width: 9.0,
     figure_height: 5.5,
     web_figure_width: 6.5,
-    web_figure_aspect: 1.0718,
     figure_dpi: 220,
     title_font_size: 11.0,
     axis_label_font_size: 9.0,
