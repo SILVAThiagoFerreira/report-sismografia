@@ -69,12 +69,15 @@
       if (missingPoints.length) {
         statusLines.push(`   • Dado ausente para avaliação: ${missingPoints.join(", ")}`);
       }
-    } else if (allConforme === true) {
+    } else if (allConforme === true && !missingPoints.length) {
       statusLines.push(
         `✅ *STATUS:* Todos os parâmetros estão em conformidade com a *${baseNormativa}*.`
       );
     } else {
       statusLines.push(`⚠️ *STATUS:* Verificar dados ausentes para a *${baseNormativa}*.`);
+      if (missingPoints.length) {
+        statusLines.push(`   • Dado ausente para avaliação: ${missingPoints.join(", ")}`);
+      }
     }
 
     const pointLines = [];

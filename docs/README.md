@@ -33,8 +33,7 @@ visualização é o contrato da tela de resultado.
 A identidade do relatório é centralizada em `js/config.js`, no objeto
 `branding.palette` (mesmos valores de `config.json`): fundo branco, vermelho
 Enaex `#B5121B` apenas no título, grafite `#3D4148` para textos e séries,
-cinza `#8A8F96` para eixos e rótulos de seção e rosa `#E3B5B8` para as guias da
-curva. O relatório não usa cartões, molduras nem sombras: os blocos são
+cinzas para eixos, rótulos e guias da curva. O relatório não usa cartões, molduras nem sombras: os blocos são
 separados por fios finos, e a conformidade aparece como texto colorido.
 
 O formulário também permite informar o target executivo de vibração em mm/s
@@ -44,10 +43,8 @@ e à nota para WhatsApp; a caixa de seleção controla apenas a visibilidade da
 linha no PDF.
 
 Para até três pontos, PDF e PNG formam uma única página A4 com “Resumo da
-Campanha Realizada”, escopo, conclusão, os dois gráficos normativos e os
-cartões dos pontos. Os gráficos usam cards de 174 pt e 16 pt de distância até
-“Pontos Monitorados”; os status ficam em badges semânticos claros com ícone
-compacto, e os cabeçalhos de seção usam regra fina com acento vermelho.
+Campanha Realizada”, conclusão, os dois gráficos normativos e os blocos dos
+pontos (ver “Identidade Visual do Relatório” em `../SPEC.md`).
 Campanhas com datas de evento
 misturadas ou campos essenciais inválidos são rejeitadas antes da geração.
 Qualificadores instrumentais `<` e `>` são preservados nos valores exibidos.
@@ -115,12 +112,10 @@ Testado com os três CSVs de referência do projeto:
 - **Layout do PDF**: a primeira página concentra resumo, gráficos e pontos
   monitorados para campanhas de até três pontos. O pdf-lib usa a mesma origem
   A4 do reportlab (canto inferior esquerdo, 1 pt = 1/72").
-- **Gráficos**: canvas 1430×763, mesma paleta e curva NBR com quebra de eixo Y
-  quando aplicável. A proporção é derivada de `figure_width`/`figure_height`
-  em `js/config.js`; a área dos eixos preserva a composição A4 da referência.
-  O painel inferior do PPV recebe a maior parte da altura (a curva ABNT fica num painel de ~32%), e os rótulos
-  dos pontos ficam encostados ao marcador ou ligados por linha-guia fina, sem cobrir marcadores,
-  linhas ou outros rótulos.
+- **Gráficos**: canvas de 1430 px de largura, na proporção do espaço livre da
+  página, mesma paleta e curva NBR com quebra de eixo Y quando aplicável. Com
+  até três pontos de nome curto há rótulos com setas; caso contrário, os pontos
+  são numerados como em “Pontos Monitorados”.
 
 Para editar limites, textos institucionais ou paleta, edite
 `js/config.js` — os módulos leem `window.SISMO_CONFIG` no momento do run.
@@ -138,3 +133,7 @@ Toda a operação roda no dispositivo do usuário. Isso significa:
 [pdf-lib]: https://pdf-lib.js.org/
 [pdf.js]: https://mozilla.github.io/pdf.js/
 [JSZip]: https://stuk.github.io/jszip/
+
+## Visualizador da prévia
+
+Clicar na prévia abre uma janela sobre a página com zoom (botões, roda do mouse, pinça, duplo clique), arraste e a opção "Abrir em janela" (`js/viewer.js`).

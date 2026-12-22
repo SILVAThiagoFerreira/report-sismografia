@@ -1,20 +1,19 @@
-// Port de src/report.py — onepage A4 em pdf-lib com paridade coordenada-a-coordenada.
-// Origem A4 em pdf-lib e reportlab: canto inferior esquerdo, y cresce para cima. 1 pt = 1/72".
+// Onepage A4 em pdf-lib (versão web; layout próprio, evoluído a partir de src/report.py).
+// Origem A4: canto inferior esquerdo, y cresce para cima. 1 pt = 1/72".
 // Estilo: fundo branco, sem cartões nem molduras; título vermelho em caixa alta,
-// rótulos de seção cinza com fio fino, tabelas só com fios horizontais.
+// blocos separados por fios finos; texto com quebra de linha, sem reticências.
 (() => {
   const palette = window.SISMO_CONFIG?.branding?.palette || {};
-  // --- Constantes idênticas a src/report.py ---
   const PAGE_W = 595.28;
   const PAGE_H = 841.89;
-  const FIRST_PAGE_CARD_SLOTS = 3;
-  const FIRST_PAGE_LAST_CARD_Y = 70;
-  const POINT_CARD_HEIGHT = 58;
-  const POINT_CARD_GAP = 14;
-  const POINTS_TITLE_GAP = 22;
-  const CHART_TO_POINTS_GAP = 12;
-  const CHARTS_TOP_LIMIT = 488;
   const MARGIN = 28;
+  const FIRST_PAGE_CARD_SLOTS = 3;
+  // Nenhum conteúdo desce abaixo desta linha (o fio do rodapé fica em y=30).
+  const CONTENT_BOTTOM = 40;
+  // Altura do gráfico se ajusta à sobra da página (o raster é gerado na mesma proporção).
+  const MIN_CHART_H = 210;
+  const MAX_CHART_H = 370;
+  const SECTION_GAP = 20;
   // Mesmo mapeamento de src/compliance.AXIS_FIELDS.
   const AXIS_FIELDS = {
     Tran: "tran_ppv_mm_s",
@@ -24,7 +23,8 @@
 
   const COLORS = {
     red: palette.enaex_red || "#B5121B",
-    green: palette.status_conforme || "#67C70A",
+    // Verde escurecido: legível em texto pequeno.
+    green: palette.status_conforme_text || "#3F7600",
     dark: palette.enaex_gray || "#3D4148",
     text: palette.text || "#3D4148",
     muted: palette.muted || "#4A4F55",
@@ -91,86 +91,171 @@
     });
   };
 
-  // Rótulo de seção em cinza, com um único fio fino abaixo (como _section_header em Python).
-  const drawSectionHeader = (page, x, y, w, h, title, fonts, pdflib, ruleWidth = 0.85, align = "left") => {
-    const safeTitle = sanitizeForWinAnsi(title);
-    const textWidth = fonts.bold.widthOfTextAtSize(safeTitle, 8.5);
-    const textX = align === "center" ? x + (w - textWidth) / 2 : x;
-    drawText(page, safeTitle, textX, y + h - 9, 8.5, COLORS.muted, true, fonts, pdflib);
-    drawHairline(page, x, x + w, y + 1, ruleWidth, COLORS.line, pdflib);
-  };
-
   const fitImage = (page, image, x, y, w, h) => {
     if (!image) return;
-    const iw = image.width;
-    const ih = image.height;
-    const scale = Math.min(w / iw, h / ih);
-    const nw = iw * scale;
-    const nh = ih * scale;
-    page.drawImage(image, {
-      x: x + (w - nw) / 2,
-      y: y + (h - nh) / 2,
-      width: nw,
-      height: nh,
-    });
+    const scale = Math.min(w / image.width, h / image.height);
+    const nw = image.width * scale;
+    const nh = image.height * scale;
+    page.drawImage(image, { x: x + (w - nw) / 2, y: y + (h - nh) / 2, width: nw, height: nh });
   };
 
-  // --- Seções idênticas ao Python ---
+  // Rótulo de seção em cinza com fio fino. `baseline` é a linha de base do título.
+  const drawSectionHeader = (page, x, baseline, w, title, config, fonts, pdflib) => {
+    const ruleWidth = Number(config.report_layout?.section_rule_width ?? 0.85);
+    drawText(page, title, x, baseline, 10, COLORS.muted, true, fonts, pdflib);
+    drawHairline(page, x, x + w, baseline - 6, ruleWidth, COLORS.line, pdflib);
+  };
 
-  const drawHeader = (page, config, records, summary, assets, fonts, pdflib) => {
-    const margin = Number(config.report_layout?.page_margin ?? MARGIN);
-    if (assets.logo) {
-      fitImage(page, assets.logo, PAGE_W - margin - 112, PAGE_H - 62, 112, 30);
+  // Quebra de linha por palavras; palavra maior que a largura é partida. Nada é descartado.
+  const wrapText = (text, size, maxWidth, font) => {
+    const fits = (t) => font.widthOfTextAtSize(t, size) <= maxWidth;
+    const lines = [];
+    let line = "";
+    for (let word of sanitizeForWinAnsi(text).split(/\s+/).filter(Boolean)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (fits(candidate)) {
+        line = candidate;
+        continue;
+      }
+      if (line) lines.push(line);
+      while (word.length > 1 && !fits(word)) {
+        let n = word.length - 1;
+        while (n > 1 && !fits(word.slice(0, n))) n--;
+        lines.push(word.slice(0, n));
+        word = word.slice(n);
+      }
+      line = word;
     }
-    const title = String(config.project?.title || "MONITORAMENTO SISMOGRÁFICO").toUpperCase();
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  const campaignLine = (config, summary) => {
     const client = summary.client || config.project?.client_default || "US MINERAÇÃO VALE-VERDE";
-    const eventDate = fmtDateIso(summary.event_date);
-    drawText(page, title, margin, PAGE_H - 112, 20, COLORS.red, true, fonts, pdflib);
-    drawText(page, `CAMPANHA ${eventDate} - ${client}`, margin, PAGE_H - 130, 9.5, COLORS.muted, false, fonts, pdflib);
+    return `CAMPANHA ${fmtDateIso(summary.event_date)} - ${client}`;
   };
+  const reportTitle = (config) =>
+    String(config.project?.title || "MONITORAMENTO SISMOGRÁFICO").toUpperCase();
 
-  const drawScope = (page, x, y, w, h, config, records, summary, fonts, pdflib) => {
-    // Sem rótulo próprio: fica abaixo de "Resumo da Campanha Realizada".
-    // Data e cliente já aparecem no subtítulo do cabeçalho; aqui fica só o essencial.
-    const y0 = y + h - 10;
-    drawText(page, `Pontos monitorados: ${records.length} fonte(s) de dados processadas com sucesso.`, x, y0, 8, COLORS.text, false, fonts, pdflib);
-    if (config.report?.show_vibration_index !== false) {
-      const vibLimit = config.limits?.vibration_status_mm_s ?? 0.8;
-      const ok = Boolean(summary.all_below_configured_vibration_limit);
-      const status = ok ? "abaixo" : "acima";
-      const statusColor = ok ? COLORS.green : COLORS.red;
-      drawText(page, `Índices de vibração: ${status} de ${String(vibLimit).replace(".", ",")} mm/s.`, x, y0 - 12, 8, statusColor, true, fonts, pdflib);
+  // Título (y=790), subtítulo (y=772), logo à direita e fio em y=761.
+  const drawHeader = (page, config, summary, assets, fonts, pdflib) => {
+    const margin = Number(config.report_layout?.page_margin ?? MARGIN);
+    drawText(page, reportTitle(config), margin, 790, 20, COLORS.red, true, fonts, pdflib);
+    drawText(page, campaignLine(config, summary), margin, 772, 10, COLORS.muted, false, fonts, pdflib);
+    if (assets.logo) {
+      const scale = Math.min(120 / assets.logo.width, 32 / assets.logo.height);
+      const w = assets.logo.width * scale;
+      const h = assets.logo.height * scale;
+      page.drawImage(assets.logo, { x: PAGE_W - margin - w, y: 788 - h / 2, width: w, height: h });
     }
+    drawHairline(page, margin, PAGE_W - margin, 761, 0.6, COLORS.line, pdflib);
   };
 
-  // Corta o texto com reticências para caber na largura (espelha _fit_text em src/report.py).
-  const fitText = (text, size, maxWidth, fontFor) => {
-    const font = fontFor;
-    const safe = sanitizeForWinAnsi(text);
-    if (font.widthOfTextAtSize(safe, size) <= maxWidth) return safe;
-    let trimmed = safe;
-    while (trimmed && font.widthOfTextAtSize(`${trimmed}...`, size) > maxWidth) {
-      trimmed = trimmed.slice(0, -1);
+  const ppvDetail = (records, summary, config) => {
+    const max = summary.max_ppv || {};
+    const record = records.find(
+      (r) => r.point_name === max.point_name && r.evaluation?.ppv_max_mm_s === max.value_mm_s
+    );
+    const freq = record?.evaluation?.ppv_max_freq_hz;
+    const axis = record?.evaluation?.ppv_max_axis;
+    const limit = window.SismoCompliance.interpolateLimit(freq, config.limits?.nbr9653_curve);
+    if (limit === null || !axis) return null;
+    const freqText = fmtRecordNum(record, `${axis.toLowerCase()}_freq_hz`, 1);
+    return {
+      text: `Limite ${fmtNum(limit, 2)} mm/s a ${freqText} Hz`,
+      above: max.value_mm_s > limit,
+    };
+  };
+
+  const psplDetail = (summary, config) => {
+    const value = summary.max_pspl?.value_db;
+    const limit = config.limits?.sound_pressure_db;
+    if (value === null || value === undefined || limit === null || limit === undefined) return null;
+    const margin = Number(limit) - value;
+    const above = margin < 0;
+    // Valor "<x" implica margem ">y" (e vice-versa); acima do limite o sentido se mantém.
+    const q = summary.max_pspl.qualifier;
+    const flipped = q === "<" ? ">" : q === ">" ? "<" : null;
+    const diff = fmtNum(Math.abs(margin), 1, true, above ? q : flipped);
+    const limitText = `${fmtNum(limit, 1)} dB(L)`;
+    return {
+      text: above ? `${diff} dB acima de ${limitText}` : `Margem ${diff} dB até ${limitText}`,
+      above,
+    };
+  };
+
+  // Faixa de 4 indicadores separados por fios verticais. Retorna o y inferior.
+  const drawIndicators = (page, x, top, w, records, summary, config, fonts, pdflib) => {
+    const colW = w / 4;
+    const items = [
+      ["MAIOR PPV", summary.max_ppv, "value_mm_s", 3, "mm/s", ppvDetail(records, summary, config)],
+      ["MAIOR PVS", summary.max_pvs, "value_mm_s", 3, "mm/s", null],
+      ["MAIOR PSPL", summary.max_pspl, "value_db", 1, "dB(L)", psplDetail(summary, config)],
+      ["PONTOS MONITORADOS", null, null, 0, "", null],
+    ];
+    let bottom = top - 55;
+    items.forEach(([label, data, key, digits, unit, detail], i) => {
+      const cx = x + i * colW + (i ? 10 : 0);
+      const maxW = colW - 14;
+      const value = data ? fmtNum(data[key], digits, true, data.qualifier) : String(records.length);
+      drawText(page, label, cx, top - 8, 8, COLORS.muted, true, fonts, pdflib);
+      const color = detail?.above ? COLORS.status_verificar : COLORS.dark;
+      drawText(page, value, cx, top - 31, 20, color, true, fonts, pdflib);
+      if (unit && value !== "N/D") {
+        const vw = fonts.bold.widthOfTextAtSize(value, 20);
+        drawText(page, unit, cx + vw + 3, top - 31, 9, COLORS.muted, false, fonts, pdflib);
+      }
+      let y = top - 45;
+      const name = data ? data.point_name || "N/D" : records.length === 1 ? "ponto com registro" : "pontos com registro";
+      for (const line of wrapText(name, 8.5, maxW, fonts.regular)) {
+        drawText(page, line, cx, y, 8.5, COLORS.text, false, fonts, pdflib);
+        y -= 10.5;
+      }
+      if (detail) {
+        for (const line of wrapText(detail.text, 8, maxW, fonts.regular)) {
+          drawText(page, line, cx, y, 8, detail.above ? COLORS.status_verificar : COLORS.muted, detail.above, fonts, pdflib);
+          y -= 10;
+        }
+      }
+      bottom = Math.min(bottom, y + 5);
+    });
+    for (let i = 1; i < 4; i++) {
+      page.drawLine({
+        start: { x: x + i * colW, y: bottom },
+        end: { x: x + i * colW, y: top },
+        color: rgbColor(COLORS.line, pdflib),
+        thickness: 0.7,
+      });
     }
-    return `${trimmed.trimEnd()}...`;
+    return bottom;
   };
 
+  // Parágrafos da conclusão; com poucos pontos, um nome por linha.
   const conformityText = (summary) => {
-    if (summary.all_conforme_abnt === true) {
-      return "Todos os pontos abaixo dos limites da ABNT NBR 9653:2018.";
+    // Ponto com dado ausente não pode ser declarado conforme junto dos demais.
+    if (summary.all_conforme_abnt === true && !(summary.missing_evaluation_points || []).length) {
+      return ["Todos os pontos abaixo dos limites da ABNT NBR 9653:2018."];
     }
     const exceedanceNames = (summary.nbr_exceedance_points || []).map((e) => e.point_name || "N/D");
     const missingNames = summary.missing_evaluation_points || [];
-    const parts = [];
+    const group = (title, names) =>
+      names.length <= 4
+        ? [`${title}:`, ...names.map((name) => `•  ${name}`)]
+        : [`${title}: ${names.join(", ")}.`];
+    const count = (n) => (n === 1 ? "1 ponto" : `${n} pontos`);
+    const lines = [];
     if (exceedanceNames.length) {
-      parts.push(`Acima da ABNT NBR 9653:2018: ${exceedanceNames.join(", ")} (ver cartões)`);
+      lines.push(...group(
+        `${count(exceedanceNames.length)} acima dos limites da ABNT NBR 9653:2018 (ver Pontos Monitorados)`,
+        exceedanceNames
+      ));
     }
     if (missingNames.length) {
-      parts.push(`Dado ausente para avaliação: ${missingNames.join(", ")}`);
+      lines.push(...group(`${count(missingNames.length)} com dado ausente para avaliação`, missingNames));
     }
-    return parts.length
-      ? parts.join("; ")
-      : "Há ponto(s) acima de limite ou com dado ausente para avaliação.";
+    return lines.length
+      ? lines
+      : ["Há ponto(s) acima de limite ou com dado ausente para avaliação."];
   };
 
   const exceededFields = (record) => {
@@ -182,51 +267,55 @@
     return fields;
   };
 
+  const FIELD_NAMES = {
+    pspl_db: "PSPL",
+    tran_ppv_mm_s: "PPV Tran",
+    vert_ppv_mm_s: "PPV Vert",
+    long_ppv_mm_s: "PPV Long",
+    "tran_ppv_mm_s:freq_hz": "frequência Tran",
+    "vert_ppv_mm_s:freq_hz": "frequência Vert",
+    "long_ppv_mm_s:freq_hz": "frequência Long",
+  };
+
   const pointReasonText = (record) => {
     const items = record.evaluation?.nbr_exceedances || [];
-    if (items.length) {
-      return items.map((item) => window.SismoCompliance.formatExceedance(item)).join(" · ");
+    const parts = items.map((item) => window.SismoCompliance.formatExceedance(item));
+    const missing = (record.evaluation?.missing_criteria || []).map((key) => FIELD_NAMES[key] || key);
+    if (missing.length) parts.push(`Dado ausente: ${missing.join(", ")}`);
+    else if (!items.length && record.evaluation?.overall_conforme_abnt == null) {
+      parts.push("Dado ausente para avaliação ABNT");
     }
-    if (record.evaluation?.overall_conforme_abnt == null) {
-      return "Dado ausente para avaliação ABNT";
-    }
-    return "";
+    return parts.join(" · ");
   };
 
-  const drawConclusion = (page, x, y, w, h, records, summary, config, fonts, pdflib) => {
-    const headerHeight = Number(config.report_layout?.section_header_height ?? 20);
-    const ruleWidth = Number(config.report_layout?.section_rule_width ?? 0.85);
-    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, config.report_text?.conclusion_title || "Conclusão Técnica", fonts, pdflib, ruleWidth);
-    const rows = [
-      ["Conformidade", conformityText(summary)],
-      ["Maior PSPL", `${fmtNum(summary.max_pspl?.value_db, 1, true, summary.max_pspl?.qualifier)} dB(L) | ${summary.max_pspl?.point_name || "N/D"}`],
-      ["Maior PPV", `${fmtNum(summary.max_ppv?.value_mm_s, 3, true, summary.max_ppv?.qualifier)} mm/s | ${summary.max_ppv?.point_name || "N/D"}`],
-      ["Maior PVS", `${fmtNum(summary.max_pvs?.value_mm_s, 3, true, summary.max_pvs?.qualifier)} mm/s | ${summary.max_pvs?.point_name || "N/D"}`],
-    ];
-    const tableY = y + 8;
-    const rowH = 11;
-    const col1 = 88;
-    for (let i = 0; i < rows.length; i++) {
-      const [label, value] = rows[i];
-      const yy = tableY + (rows.length - 1 - i) * rowH;
-      if (i < rows.length - 1) {
-        drawHairline(page, x, x + w, yy, 0.4, COLORS.line, pdflib);
+  // Conclusão com quebra de linha. `baseline` é a do título; retorna o y inferior.
+  const drawConclusion = (page, x, baseline, w, summary, config, fonts, pdflib) => {
+    drawSectionHeader(page, x, baseline, w, config.report_text?.conclusion_title || "Conclusão Técnica", config, fonts, pdflib);
+    const color = summary.all_conforme_abnt === false ? COLORS.status_verificar : COLORS.text;
+    let y = baseline - 21;
+    for (const paragraph of conformityText(summary)) {
+      for (const line of wrapText(paragraph, 11, w, fonts.regular)) {
+        drawText(page, line, x, y, 11, color, false, fonts, pdflib);
+        y -= 14;
       }
-      drawText(page, label, x, yy + 3, 7, COLORS.muted, true, fonts, pdflib);
-      const valueColor = label === "Conformidade" && summary.all_conforme_abnt === false
-        ? COLORS.status_verificar
-        : COLORS.text;
-      drawText(page, fitText(value, 7, w - col1 - 4, fonts.regular), x + col1, yy + 3, 7, valueColor, false, fonts, pdflib);
     }
+    if (config.report?.show_vibration_index !== false) {
+      const vibLimit = config.limits?.vibration_status_mm_s ?? 0.8;
+      const ok = summary.all_below_configured_vibration_limit;
+      const limitText = `${String(vibLimit).replace(".", ",")} mm/s`;
+      const vibText = ok == null
+        ? "Índices de vibração: N/D."
+        : `Índices de vibração: ${ok ? "abaixo" : "acima"} de ${limitText}.`;
+      const vibColor = ok == null ? COLORS.status_gray : ok ? COLORS.green : COLORS.status_verificar;
+      drawText(page, vibText, x, y - 2, 11, vibColor, true, fonts, pdflib);
+      y -= 16;
+    }
+    return y + 10;
   };
 
-  const drawChartCard = (page, x, y, w, h, title, chartImage, config, fonts, pdflib) => {
-    const reportLayout = config.report_layout || {};
-    const headerHeight = Number(reportLayout.chart_header_height ?? 20);
-    const padding = Number(reportLayout.chart_inner_padding ?? 6);
-    const ruleWidth = Number(reportLayout.section_rule_width ?? 0.85);
-    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, title, fonts, pdflib, ruleWidth);
-    fitImage(page, chartImage, x, y + padding, w, h - headerHeight - 2 * padding);
+  const drawChart = (page, x, baseline, w, h, title, chartImage, config, fonts, pdflib) => {
+    drawSectionHeader(page, x, baseline, w, title, config, fonts, pdflib);
+    fitImage(page, chartImage, x, baseline - 8 - h, w, h);
   };
 
   const pointStatusText = (record) => {
@@ -236,72 +325,102 @@
     return ["DADO AUSENTE", COLORS.status_gray];
   };
 
-  const drawPointCard = (page, x, y, w, h, record, config, fonts, pdflib) => {
-    const reportLayout = config.report_layout || {};
-    const pointHeaderHeight = Number(reportLayout.point_header_height ?? 17);
-    // Sem moldura: fio fino sob o nome, tabela com fios horizontais e status em texto à direita.
-    drawHairline(page, x, x + w, y + h - pointHeaderHeight, 0.55, COLORS.line, pdflib);
-    drawText(page, String(record.point_name || "PONTO MONITORADO").toUpperCase(), x, y + h - 12, 8.3, COLORS.dark, true, fonts, pdflib);
+  const NAME_SIZE = 11;
+  const BODY_SIZE = 9;
+  const REASON_SIZE = 8.8;
+  const STATUS_SIZE = 9;
+  const COLUMN_GAP = 18;
+  // [espaço entre blocos, altura da linha], do mais folgado ao mais denso.
+  const DENSITIES = [[18, 15], [14, 14], [10, 13]];
+  const MAX_CARD_GAP = 28;
+  const MAX_ROW_H = 19;
+
+  // Mede o bloco de um ponto antes de desenhar (nome e motivo podem ocupar várias linhas).
+  const measurePointCard = (w, record, fonts, rowH, number) => {
     const [statusLabel, statusColor] = pointStatusText(record);
-    const statusWidth = fonts.bold.widthOfTextAtSize(statusLabel, 7);
-    drawText(page, statusLabel, x + w - statusWidth, y + h - 12, 7, statusColor, true, fonts, pdflib);
-
-    // Motivo do status no próprio cartão, à esquerda do selo, na mesma linha do nome.
+    const statusWidth = fonts.bold.widthOfTextAtSize(statusLabel, STATUS_SIZE);
+    const prefix = number ? `${number}. ` : "";
+    const name = prefix + String(record.point_name || "PONTO MONITORADO").toUpperCase();
+    const nameLines = wrapText(name, NAME_SIZE, w - statusWidth - 16, fonts.bold);
     const reason = pointReasonText(record);
-    if (reason) {
-      const nameText = sanitizeForWinAnsi(String(record.point_name || "PONTO MONITORADO").toUpperCase());
-      const nameW = fonts.bold.widthOfTextAtSize(nameText, 8.3);
-      const reasonRight = x + w - statusWidth - 12;
-      const maxW = reasonRight - (x + nameW + 14);
-      if (maxW > 40) {
-        const reasonColor = statusLabel === "VERIFICAR" ? COLORS.status_verificar : COLORS.muted;
-        const txt = fitText(reason, 6, maxW, fonts.regular);
-        const txtW = fonts.regular.widthOfTextAtSize(txt, 6);
-        drawText(page, txt, reasonRight - txtW, y + h - 12, 6, reasonColor, false, fonts, pdflib);
-      }
-    }
+    const reasonLines = reason ? wrapText(reason, REASON_SIZE, w, fonts.regular) : [];
+    const headerH = 10 + 13 * (nameLines.length - 1) + 12 * reasonLines.length + 6;
+    return { statusLabel, statusColor, statusWidth, nameLines, reasonLines, headerH, height: headerH + 3 * rowH };
+  };
 
-    const tableY = y + 7;
-    const rowH = 11;
-    const labelW = 42;
-    const blockW = 135;
+  const withUnit = (text, unit) => (text === "N/D" ? text : `${text} ${unit}`);
+
+  // `top` é o topo do bloco; retorna a altura ocupada.
+  const drawPointCard = (page, x, top, w, record, fonts, pdflib, rowH, number) => {
+    const m = measurePointCard(w, record, fonts, rowH, number);
+    // Sem moldura: fio fino sob o nome, tabela com fios horizontais e status em texto à direita.
+    drawText(page, m.statusLabel, x + w - m.statusWidth, top - 10, STATUS_SIZE, m.statusColor, true, fonts, pdflib);
+    let y = top - 10;
+    m.nameLines.forEach((line, i) => {
+      if (i) y -= 13;
+      drawText(page, line, x, y, NAME_SIZE, COLORS.dark, true, fonts, pdflib);
+    });
+    const reasonColor = m.statusLabel === "VERIFICAR" ? COLORS.status_verificar : COLORS.muted;
+    for (const line of m.reasonLines) {
+      y -= 12;
+      drawText(page, line, x, y, REASON_SIZE, reasonColor, false, fonts, pdflib);
+    }
+    const ruleY = top - m.headerH;
+    drawHairline(page, x, x + w, ruleY, 0.7, COLORS.line, pdflib);
+
+    const blockW = (w - 2 * COLUMN_GAP) / 3;
+    const num = (field, digits) => fmtRecordNum(record, field, digits);
+    const axisText = (axis) =>
+      `${withUnit(num(`${axis}_ppv_mm_s`, 3), "mm/s")} | ${withUnit(num(`${axis}_freq_hz`, 1), "Hz")}`;
     // Cada célula carrega o campo medido: células que ultrapassam a norma ficam em vermelho.
-    const colPairs = [
+    const columns = [
       [
         ["Data", fmtDateIso(record.event_date), null],
-        ["PSPL", `${fmtRecordNum(record, "pspl_db", 1)} dB(L)`, "pspl_db"],
-        ["Mic", `${fmtRecordNum(record, "mic_freq_hz", 1)} Hz`, null],
+        ["PSPL", withUnit(num("pspl_db", 1), "dB(L)"), "pspl_db"],
+        ["Mic", withUnit(num("mic_freq_hz", 1), "Hz"), null],
       ],
       [
-        ["PVS", `${fmtRecordNum(record, "pvs_mm_s", 3)} mm/s`, null],
-        ["SD", fmtRecordNum(record, "scaled_distance", 1), null],
-        ["Dist / Carga", `${fmtRecordNum(record, "gps_distance_m", 1)} m | ${fmtRecordNum(record, "charge_kg", 1)} kg`, null],
+        ["PVS", withUnit(num("pvs_mm_s", 3), "mm/s"), null],
+        ["SD", num("scaled_distance", 1), null],
+        ["Dist / Carga", `${withUnit(num("gps_distance_m", 1), "m")} | ${withUnit(num("charge_kg", 1), "kg")}`, null],
       ],
       [
-        ["Tran", `${fmtRecordNum(record, "tran_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "tran_freq_hz", 1)} Hz`, "tran_ppv_mm_s"],
-        ["Vert", `${fmtRecordNum(record, "vert_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "vert_freq_hz", 1)} Hz`, "vert_ppv_mm_s"],
-        ["Long", `${fmtRecordNum(record, "long_ppv_mm_s", 3)} mm/s | ${fmtRecordNum(record, "long_freq_hz", 1)} Hz`, "long_ppv_mm_s"],
+        ["Tran", axisText("tran"), "tran_ppv_mm_s"],
+        ["Vert", axisText("vert"), "vert_ppv_mm_s"],
+        ["Long", axisText("long"), "long_ppv_mm_s"],
       ],
     ];
     const exceeded = exceededFields(record);
-    for (let blockIdx = 0; blockIdx < colPairs.length; blockIdx++) {
-      const rows = colPairs[blockIdx];
-      const bx = x + blockIdx * (blockW + 5);
-      for (let i = 0; i < rows.length; i++) {
-        const [label, value, field] = rows[i];
-        const yy = tableY + (2 - i) * rowH;
-        if (i < 2) {
-          drawHairline(page, bx + labelW, bx + blockW, yy, 0.35, COLORS.line, pdflib);
-        }
+    columns.forEach((rows, col) => {
+      const bx = x + col * (blockW + COLUMN_GAP);
+      rows.forEach(([label, value, field], i) => {
+        const yy = ruleY - rowH + 3.5 - i * rowH;
+        if (i < 2) drawHairline(page, bx, bx + blockW, yy - 3.5, 0.35, COLORS.line, pdflib);
         const isExceeded = field !== null && exceeded.has(field);
-        drawText(page, label, bx, yy + 3, 5.8, COLORS.text, true, fonts, pdflib);
+        const font = isExceeded ? fonts.bold : fonts.regular;
+        // Valor excepcionalmente longo reduz o corpo em vez de invadir o rótulo.
+        const room = blockW - fonts.bold.widthOfTextAtSize(label, BODY_SIZE) - 8;
+        const natural = font.widthOfTextAtSize(sanitizeForWinAnsi(value), BODY_SIZE);
+        const size = Math.min(BODY_SIZE, BODY_SIZE * room / natural);
+        const valueW = natural * size / BODY_SIZE;
+        drawText(page, label, bx, yy, BODY_SIZE, COLORS.muted, true, fonts, pdflib);
         drawText(
-          page, value, bx + labelW, yy + 3, 5.8,
+          page, value, bx + blockW - valueW, yy, size,
           isExceeded ? COLORS.status_verificar : COLORS.text,
           isExceeded, fonts, pdflib
         );
-      }
-    }
+      });
+    });
+    return m.height;
+  };
+
+  // Distribui a sobra vertical entre as linhas e os espaços dos blocos de uma página.
+  const spreadBlocks = (count, gap, rowH, spare) => {
+    if (!count || spare <= 0) return [gap, rowH];
+    const rows = Math.min(MAX_ROW_H, rowH + spare / (count * 3));
+    const left = spare - (rows - rowH) * count * 3;
+    const gaps = count > 1 ? Math.min(MAX_CARD_GAP, gap + left / (count - 1)) : gap;
+    return [gaps, rows];
   };
 
   const drawFooter = (page, config, fonts, pdflib) => {
@@ -357,30 +476,13 @@
     }
   };
 
-  const firstPageLayout = (config = {}) => {
-    const reportLayout = config.report_layout || {};
-    const firstCardY = FIRST_PAGE_LAST_CARD_Y + (FIRST_PAGE_CARD_SLOTS - 1) * (POINT_CARD_HEIGHT + POINT_CARD_GAP);
-    const pointsTitleY = firstCardY + POINT_CARD_HEIGHT + POINTS_TITLE_GAP;
-    const chartY = pointsTitleY + Number(reportLayout.chart_to_points_gap ?? CHART_TO_POINTS_GAP);
-    const chartH = Number(reportLayout.charts_top_limit ?? CHARTS_TOP_LIMIT) - chartY;
-    if (chartH <= 0) throw new Error("Configuração inválida: altura dos gráficos deve ser positiva.");
-    return {
-      pointsTitleY, firstCardY,
-      cardHeight: POINT_CARD_HEIGHT,
-      cardGap: POINT_CARD_GAP,
-      chartY, chartH,
-      chartColumnGap: Number(reportLayout.chart_column_gap ?? 14),
-      pageMargin: Number(reportLayout.page_margin ?? MARGIN),
-    };
-  };
-
   const fetchAssetBytes = async (url) => {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Falha ao carregar ${url}: ${res.status}`);
     return new Uint8Array(await res.arrayBuffer());
   };
 
-  const buildPdfReport = async ({ records, summary, config, chartCanvases, logoUrl }) => {
+  const buildPdfReport = async ({ records, summary, config, chartCanvases, renderCharts, logoUrl }) => {
     const pdflib = window.PDFLib;
     if (!pdflib) throw new Error("pdf-lib ainda não carregou. Recarregue a página.");
 
@@ -397,53 +499,85 @@
     } catch (err) {
       console.warn("Logo não pôde ser embutido:", err);
     }
-    const [pressureBytes, vibrationBytes] = await Promise.all([
-      window.SismoCharts.canvasToPngBytes(chartCanvases.pressure),
-      window.SismoCharts.canvasToPngBytes(chartCanvases.vibration),
-    ]);
-    const pressureImg = await doc.embedPng(pressureBytes);
-    const vibrationImg = await doc.embedPng(vibrationBytes);
-
-    const layout = firstPageLayout(config);
     const reportLayout = config.report_layout || {};
-    const ruleWidth = Number(reportLayout.section_rule_width ?? 0.85);
-    drawHeader(page, config, records, summary, { logo: logoImage }, fonts, pdflib);
-    const margin = layout.pageMargin;
+    const margin = Number(reportLayout.page_margin ?? MARGIN);
     const contentW = PAGE_W - 2 * margin;
-    drawSectionHeader(page, margin, 650, contentW, 20, config.report_text?.executive_title || "Resumo da Campanha Realizada", fonts, pdflib, ruleWidth);
-    drawScope(page, margin, 566, contentW, 58, config, records, summary, fonts, pdflib);
-    drawConclusion(page, margin, 494, contentW, 72, records, summary, config, fonts, pdflib);
+    const columnGap = Number(reportLayout.chart_column_gap ?? 14);
+    const pointsTitle = config.report_text?.points_title || "Pontos Monitorados";
 
-    const chartW = (contentW - layout.chartColumnGap) / 2;
-    drawChartCard(page, margin, layout.chartY, chartW, layout.chartH, config.report_text?.pressure_chart_title || "Pressão Sonora x Distância", pressureImg, config, fonts, pdflib);
-    drawChartCard(page, margin + chartW + layout.chartColumnGap, layout.chartY, chartW, layout.chartH, config.report_text?.vibration_chart_title || "PPV x Limite ABNT", vibrationImg, config, fonts, pdflib);
+    drawHeader(page, config, summary, { logo: logoImage }, fonts, pdflib);
+    drawSectionHeader(page, margin, 743, contentW, config.report_text?.executive_title || "Resumo da Campanha Realizada", config, fonts, pdflib);
+    let cursor = drawIndicators(page, margin, 729, contentW, records, summary, config, fonts, pdflib);
+    cursor = drawConclusion(page, margin, cursor - SECTION_GAP, contentW, summary, config, fonts, pdflib);
 
-    drawSectionHeader(page, margin, layout.pointsTitleY - 6, contentW, 20, config.report_text?.points_title || "Pontos Monitorados", fonts, pdflib, ruleWidth);
-    let y = layout.firstCardY;
-    const cardH = layout.cardHeight;
-    for (const r of records.slice(0, FIRST_PAGE_CARD_SLOTS)) {
-      drawPointCard(page, margin, y, contentW, cardH, r, config, fonts, pdflib);
-      y -= cardH + layout.cardGap;
+    const chartW = (contentW - columnGap) / 2;
+    const chartBaseline = cursor - SECTION_GAP;
+    const numbered = window.SismoCharts.usesNumbering(records);
+    const numberOf = (i) => (numbered ? i + 1 : null);
+    const blocksHeight = (from, count, gap, rowH) => {
+      let total = gap * Math.max(count - 1, 0);
+      for (let i = from; i < from + count; i++) {
+        total += measurePointCard(contentW, records[i], fonts, rowH, numberOf(i)).height;
+      }
+      return total;
+    };
+
+    // Página 1: até 3 pontos inteiros; os gráficos ficam com o espaço restante.
+    const available = chartBaseline - 8 - CONTENT_BOTTOM;
+    const pointsHead = SECTION_GAP + 14;
+    let onFirst = Math.min(FIRST_PAGE_CARD_SLOTS, records.length);
+    let density = null;
+    while (onFirst > 0) {
+      density = DENSITIES.find(([gap, rowH]) =>
+        available - pointsHead - blocksHeight(0, onFirst, gap, rowH) >= MIN_CHART_H);
+      if (density) break;
+      onFirst--;
     }
-    if (records.length > FIRST_PAGE_CARD_SLOTS) {
-      drawText(page, `+ ${records.length - FIRST_PAGE_CARD_SLOTS} ponto(s) adicionais no JSON consolidado.`, margin, y + 10, 8, COLORS.muted, false, fonts, pdflib);
+    let [cardGap, rowH] = density || DENSITIES[0];
+    const blocks = onFirst ? pointsHead + blocksHeight(0, onFirst, cardGap, rowH) : 0;
+    const chartH = Math.min(MAX_CHART_H, available - blocks);
+    [cardGap, rowH] = spreadBlocks(onFirst, cardGap, rowH, available - chartH - blocks);
+
+    const canvases = renderCharts ? renderCharts(chartW / chartH) : chartCanvases;
+    const [pressureImg, vibrationImg] = await Promise.all(
+      [canvases.pressure, canvases.vibration].map(async (canvas) =>
+        doc.embedPng(await window.SismoCharts.canvasToPngBytes(canvas)))
+    );
+    drawChart(page, margin, chartBaseline, chartW, chartH, config.report_text?.pressure_chart_title || "Pressão Sonora x Distância", pressureImg, config, fonts, pdflib);
+    drawChart(page, margin + chartW + columnGap, chartBaseline, chartW, chartH, config.report_text?.vibration_chart_title || "PPV x Limite ABNT", vibrationImg, config, fonts, pdflib);
+
+    if (onFirst) {
+      const pointsBaseline = chartBaseline - 8 - chartH - SECTION_GAP;
+      drawSectionHeader(page, margin, pointsBaseline, contentW, pointsTitle, config, fonts, pdflib);
+      let top = pointsBaseline - 14;
+      for (let i = 0; i < onFirst; i++) {
+        top -= drawPointCard(page, margin, top, contentW, records[i], fonts, pdflib, rowH, numberOf(i)) + cardGap;
+      }
     }
     drawFooter(page, config, fonts, pdflib);
 
     // Páginas extras.
-    if (records.length > FIRST_PAGE_CARD_SLOTS) {
-      const remaining = records.slice(FIRST_PAGE_CARD_SLOTS);
-      for (let idx = 0; idx < remaining.length; idx += 8) {
-        const batch = remaining.slice(idx, idx + 8);
-        const extra = doc.addPage([PAGE_W, PAGE_H]);
-        drawSectionHeader(extra, margin, PAGE_H - 70, contentW, 20, config.report_text?.continued_points_title || "Pontos Monitorados - Continuação", fonts, pdflib, ruleWidth);
-        let yy = PAGE_H - 120;
-        for (const r of batch) {
-          drawPointCard(extra, margin, yy, contentW, cardH, r, config, fonts, pdflib);
-          yy -= cardH + 12;
-        }
-        drawFooter(extra, config, fonts, pdflib);
+    const extraTop = 764;
+    const [baseGap, baseRowH] = DENSITIES[0];
+    let next = onFirst;
+    while (next < records.length) {
+      let count = 1;
+      while (next + count < records.length &&
+             extraTop - blocksHeight(next, count + 1, baseGap, baseRowH) >= CONTENT_BOTTOM) count++;
+      const [gap, rows] = spreadBlocks(count, baseGap, baseRowH,
+        extraTop - CONTENT_BOTTOM - blocksHeight(next, count, baseGap, baseRowH));
+      const extra = doc.addPage([PAGE_W, PAGE_H]);
+      drawText(extra, `${reportTitle(config)}  |  ${campaignLine(config, summary)}`, margin, 808, 9, COLORS.muted, false, fonts, pdflib);
+      const title = onFirst
+        ? config.report_text?.continued_points_title || "Pontos Monitorados - Continuação"
+        : pointsTitle;
+      drawSectionHeader(extra, margin, 784, contentW, title, config, fonts, pdflib);
+      drawFooter(extra, config, fonts, pdflib);
+      let top = extraTop;
+      for (let i = next; i < next + count; i++) {
+        top -= drawPointCard(extra, margin, top, contentW, records[i], fonts, pdflib, rows, numberOf(i)) + gap;
       }
+      next += count;
     }
 
     return await doc.save();

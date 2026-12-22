@@ -269,18 +269,22 @@
     const records = window.SismoCompliance.evaluateRecords(orderedRecords, cfg);
     const summary = window.SismoCompliance.campaignSummary(records, cfg);
 
-    // 3) Charts em canvas.
-    setStatus("Gerando gráficos…");
-    const pressureCanvas = window.SismoCharts.makePressureChart(records, cfg);
-    const vibrationCanvas = window.SismoCharts.makeVibrationChart(records, cfg);
+    // 3) Gráficos em canvas, na proporção do espaço calculado pelo layout do PDF.
+    const renderCharts = (aspect) => {
+      const chartConfig = { ...cfg, charts: { ...cfg.charts, web_figure_aspect: aspect } };
+      return {
+        pressure: window.SismoCharts.makePressureChart(records, chartConfig),
+        vibration: window.SismoCharts.makeVibrationChart(records, chartConfig),
+      };
+    };
 
     // 4) PDF.
-    setStatus("Montando PDF…");
+    setStatus("Gerando gráficos e montando o PDF…");
     const pdfBytes = await window.SismoReport.buildPdfReport({
       records,
       summary,
       config: cfg,
-      chartCanvases: { pressure: pressureCanvas, vibration: vibrationCanvas },
+      renderCharts,
       logoUrl: cfg.branding?.logo_path || "assets/openblast.png",
     });
 
