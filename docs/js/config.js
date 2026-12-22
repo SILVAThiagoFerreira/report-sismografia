@@ -65,6 +65,7 @@ window.SISMO_CONFIG = {
     chart_inner_padding: 2.0,
     card_radius: 3.0,
     card_border_width: 0.55,
+    executive_title_size: 11.5,
     section_header_height: 20.0,
     section_rule_width: 0.85,
     section_accent_width: 26.0,

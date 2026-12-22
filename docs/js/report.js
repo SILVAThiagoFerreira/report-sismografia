@@ -83,11 +83,11 @@
   };
 
   // Rótulo de seção em cinza.
-  const drawSectionHeader = (page, x, y, w, h, title, fonts, pdflib, align = "left") => {
+  const drawSectionHeader = (page, x, y, w, h, title, fonts, pdflib, align = "left", size = 8.5) => {
     const safeTitle = sanitizeForWinAnsi(title);
-    const textWidth = fonts.bold.widthOfTextAtSize(safeTitle, 8.5);
+    const textWidth = fonts.bold.widthOfTextAtSize(safeTitle, size);
     const textX = align === "center" ? x + (w - textWidth) / 2 : x;
-    drawText(page, safeTitle, textX, y + h - 9, 8.5, COLORS.muted, true, fonts, pdflib);
+    drawText(page, safeTitle, textX, y + h - 9, size, COLORS.muted, true, fonts, pdflib);
   };
 
   const fitImage = (page, image, x, y, w, h) => {
@@ -388,7 +388,7 @@
     drawHeader(page, config, records, summary, { logo: logoImage }, fonts, pdflib);
     const margin = layout.pageMargin;
     const contentW = PAGE_W - 2 * margin;
-    drawSectionHeader(page, margin, 650, contentW, 20, config.report_text?.executive_title || "Resumo da Campanha Realizada", fonts, pdflib);
+    drawSectionHeader(page, margin, 650, contentW, 20, config.report_text?.executive_title || "Resumo da Campanha Realizada", fonts, pdflib, "left", Number(reportLayout.executive_title_size ?? 11.5));
     drawScope(page, margin, 566, contentW, 58, config, records, summary, fonts, pdflib);
     drawConclusion(page, margin, 494, contentW, 72, records, summary, config, fonts, pdflib);
 
