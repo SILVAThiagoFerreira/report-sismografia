@@ -35,7 +35,7 @@ A identidade do relatório é centralizada em `js/config.js`, no objeto
 Enaex `#B5121B` apenas no título, grafite `#3D4148` para textos e séries,
 cinza `#8A8F96` para eixos e rótulos de seção e rosa `#E3B5B8` para as guias da
 curva. O relatório não usa cartões, molduras nem sombras: os blocos são
-separados por fios finos, e a conformidade aparece como texto colorido.
+separados só por espaçamento, sem linhas, e a conformidade aparece como texto colorido.
 
 O formulário também permite informar o target executivo de vibração em mm/s
 (inicialmente `0,8`) e escolher se a linha “Índices de vibração” será exibida

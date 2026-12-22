@@ -1,7 +1,6 @@
 // Port de src/report.py — onepage A4 em pdf-lib com paridade coordenada-a-coordenada.
 // Origem A4 em pdf-lib e reportlab: canto inferior esquerdo, y cresce para cima. 1 pt = 1/72".
-// Estilo: fundo branco, sem cartões nem molduras; título vermelho em caixa alta,
-// rótulos de seção cinza com fio fino, tabelas só com fios horizontais.
+// Estilo: fundo branco, sem cartões, molduras nem linhas divisórias; título vermelho em caixa alta.
 (() => {
   const palette = window.SISMO_CONFIG?.branding?.palette || {};
   // --- Constantes idênticas a src/report.py ---
@@ -82,22 +81,13 @@
       color: rgbColor(color, pdflib),
     });
   };
-  const drawHairline = (page, x1, x2, y, thickness, color, pdflib) => {
-    page.drawLine({
-      start: { x: x1, y },
-      end: { x: x2, y },
-      color: rgbColor(color, pdflib),
-      thickness,
-    });
-  };
 
-  // Rótulo de seção em cinza, com um único fio fino abaixo (como _section_header em Python).
-  const drawSectionHeader = (page, x, y, w, h, title, fonts, pdflib, ruleWidth = 0.85, align = "left") => {
+  // Rótulo de seção em cinza.
+  const drawSectionHeader = (page, x, y, w, h, title, fonts, pdflib, align = "left") => {
     const safeTitle = sanitizeForWinAnsi(title);
     const textWidth = fonts.bold.widthOfTextAtSize(safeTitle, 8.5);
     const textX = align === "center" ? x + (w - textWidth) / 2 : x;
     drawText(page, safeTitle, textX, y + h - 9, 8.5, COLORS.muted, true, fonts, pdflib);
-    drawHairline(page, x, x + w, y + 1, ruleWidth, COLORS.line, pdflib);
   };
 
   const fitImage = (page, image, x, y, w, h) => {
@@ -195,8 +185,7 @@
 
   const drawConclusion = (page, x, y, w, h, records, summary, config, fonts, pdflib) => {
     const headerHeight = Number(config.report_layout?.section_header_height ?? 20);
-    const ruleWidth = Number(config.report_layout?.section_rule_width ?? 0.85);
-    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, config.report_text?.conclusion_title || "Conclusão Técnica", fonts, pdflib, ruleWidth);
+    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, config.report_text?.conclusion_title || "Conclusão Técnica", fonts, pdflib);
     const rows = [
       ["Conformidade", conformityText(summary)],
       ["Maior PSPL", `${fmtNum(summary.max_pspl?.value_db, 1, true, summary.max_pspl?.qualifier)} dB(L) | ${summary.max_pspl?.point_name || "N/D"}`],
@@ -209,9 +198,6 @@
     for (let i = 0; i < rows.length; i++) {
       const [label, value] = rows[i];
       const yy = tableY + (rows.length - 1 - i) * rowH;
-      if (i < rows.length - 1) {
-        drawHairline(page, x, x + w, yy, 0.4, COLORS.line, pdflib);
-      }
       drawText(page, label, x, yy + 3, 7, COLORS.muted, true, fonts, pdflib);
       const valueColor = label === "Conformidade" && summary.all_conforme_abnt === false
         ? COLORS.status_verificar
@@ -224,8 +210,7 @@
     const reportLayout = config.report_layout || {};
     const headerHeight = Number(reportLayout.chart_header_height ?? 20);
     const padding = Number(reportLayout.chart_inner_padding ?? 6);
-    const ruleWidth = Number(reportLayout.section_rule_width ?? 0.85);
-    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, title, fonts, pdflib, ruleWidth);
+    drawSectionHeader(page, x, y + h - headerHeight, w, headerHeight, title, fonts, pdflib);
     fitImage(page, chartImage, x, y + padding, w, h - headerHeight - 2 * padding);
   };
 
@@ -239,8 +224,6 @@
   const drawPointCard = (page, x, y, w, h, record, config, fonts, pdflib) => {
     const reportLayout = config.report_layout || {};
     const pointHeaderHeight = Number(reportLayout.point_header_height ?? 17);
-    // Sem moldura: fio fino sob o nome, tabela com fios horizontais e status em texto à direita.
-    drawHairline(page, x, x + w, y + h - pointHeaderHeight, 0.55, COLORS.line, pdflib);
     drawText(page, String(record.point_name || "PONTO MONITORADO").toUpperCase(), x, y + h - 12, 8.3, COLORS.dark, true, fonts, pdflib);
     const [statusLabel, statusColor] = pointStatusText(record);
     const statusWidth = fonts.bold.widthOfTextAtSize(statusLabel, 7);
@@ -290,9 +273,6 @@
       for (let i = 0; i < rows.length; i++) {
         const [label, value, field] = rows[i];
         const yy = tableY + (2 - i) * rowH;
-        if (i < 2) {
-          drawHairline(page, bx + labelW, bx + blockW, yy, 0.35, COLORS.line, pdflib);
-        }
         const isExceeded = field !== null && exceeded.has(field);
         drawText(page, label, bx, yy + 3, 5.8, COLORS.text, true, fonts, pdflib);
         drawText(
@@ -308,20 +288,19 @@
     const reportLayout = config.report_layout || {};
     const footerH = Number(reportLayout.footer_height ?? 30);
     const side = Number(reportLayout.footer_side_padding ?? 28);
-    // Régua fina escura no topo do rodapé; texto pequeno, cinza, em caixa alta, à direita.
-    drawHairline(page, side, PAGE_W - side, footerH, 0.6, COLORS.dark, pdflib);
     const base = config.project?.base_normativa || "ABNT NBR 9653:2018";
     const footerBadge = config.project?.footer_badge || "DNA - ENAEX";
-    const footerText = sanitizeForWinAnsi(`BASE NORMATIVA: ${base.toUpperCase()}   -   ${footerBadge}`);
+    const baseText = `BASE NORMATIVA: ${base.toUpperCase()}`;
+    const badgeText = sanitizeForWinAnsi(footerBadge);
     const fontSize = 6.5;
-    const textWidth = fonts.regular.widthOfTextAtSize(footerText, fontSize);
+    const badgeWidth = fonts.regular.widthOfTextAtSize(badgeText, fontSize);
     const baseY = footerH / 2 - 2;
-    // Ícone de DNA vermelho do tamanho da fonte, logo depois do texto e alinhado à direita.
+    // Ícone de DNA vermelho do tamanho da fonte, logo depois de "DNA - ENAEX", alinhado à direita.
     const iconGap = 3;
     const iconW = fontSize * 0.8;
     const iconX = PAGE_W - side - iconW;
-    const textX = iconX - iconGap - textWidth;
-    drawText(page, footerText, textX, baseY, fontSize, COLORS.muted, false, fonts, pdflib);
+    drawText(page, baseText, side, baseY, fontSize, COLORS.muted, false, fonts, pdflib);
+    drawText(page, badgeText, iconX - iconGap - badgeWidth, baseY, fontSize, COLORS.muted, false, fonts, pdflib);
     drawDnaIcon(page, iconX, baseY - 1, iconW, fontSize + 2, COLORS.red, pdflib);
   };
 
@@ -406,11 +385,10 @@
 
     const layout = firstPageLayout(config);
     const reportLayout = config.report_layout || {};
-    const ruleWidth = Number(reportLayout.section_rule_width ?? 0.85);
     drawHeader(page, config, records, summary, { logo: logoImage }, fonts, pdflib);
     const margin = layout.pageMargin;
     const contentW = PAGE_W - 2 * margin;
-    drawSectionHeader(page, margin, 650, contentW, 20, config.report_text?.executive_title || "Resumo da Campanha Realizada", fonts, pdflib, ruleWidth);
+    drawSectionHeader(page, margin, 650, contentW, 20, config.report_text?.executive_title || "Resumo da Campanha Realizada", fonts, pdflib);
     drawScope(page, margin, 566, contentW, 58, config, records, summary, fonts, pdflib);
     drawConclusion(page, margin, 494, contentW, 72, records, summary, config, fonts, pdflib);
 
@@ -418,7 +396,7 @@
     drawChartCard(page, margin, layout.chartY, chartW, layout.chartH, config.report_text?.pressure_chart_title || "Pressão Sonora x Distância", pressureImg, config, fonts, pdflib);
     drawChartCard(page, margin + chartW + layout.chartColumnGap, layout.chartY, chartW, layout.chartH, config.report_text?.vibration_chart_title || "PPV x Limite ABNT", vibrationImg, config, fonts, pdflib);
 
-    drawSectionHeader(page, margin, layout.pointsTitleY - 6, contentW, 20, config.report_text?.points_title || "Pontos Monitorados", fonts, pdflib, ruleWidth);
+    drawSectionHeader(page, margin, layout.pointsTitleY - 6, contentW, 20, config.report_text?.points_title || "Pontos Monitorados", fonts, pdflib);
     let y = layout.firstCardY;
     const cardH = layout.cardHeight;
     for (const r of records.slice(0, FIRST_PAGE_CARD_SLOTS)) {
@@ -436,7 +414,7 @@
       for (let idx = 0; idx < remaining.length; idx += 8) {
         const batch = remaining.slice(idx, idx + 8);
         const extra = doc.addPage([PAGE_W, PAGE_H]);
-        drawSectionHeader(extra, margin, PAGE_H - 70, contentW, 20, config.report_text?.continued_points_title || "Pontos Monitorados - Continuação", fonts, pdflib, ruleWidth);
+        drawSectionHeader(extra, margin, PAGE_H - 70, contentW, 20, config.report_text?.continued_points_title || "Pontos Monitorados - Continuação", fonts, pdflib);
         let yy = PAGE_H - 120;
         for (const r of batch) {
           drawPointCard(extra, margin, yy, contentW, cardH, r, config, fonts, pdflib);
